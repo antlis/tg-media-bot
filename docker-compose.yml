@@ -23,6 +23,7 @@ services:
       TELEGRAM_API_PROXY_PORT: ${TELEGRAM_API_PROXY_PORT:-}
       TELEGRAM_API_PROXY_LOGIN: ${TELEGRAM_API_PROXY_LOGIN:-}
       TELEGRAM_API_PROXY_PASSWORD: ${TELEGRAM_API_PROXY_PASSWORD:-}
+      TELEGRAM_API_PROXY_SECRET: ${TELEGRAM_API_PROXY_SECRET:-}
     # The image drops privileges itself; start as root only to fix the volume
     # ownership after a fresh volume is created.
     user: root
@@ -42,6 +43,9 @@ services:
           fi
           if [ -n "$$TELEGRAM_API_PROXY_PASSWORD" ]; then
             set -- "$$@" --proxy-password="$$TELEGRAM_API_PROXY_PASSWORD"
+          fi
+          if [ -n "$$TELEGRAM_API_PROXY_SECRET" ]; then
+            set -- "$$@" --proxy-secret="$$TELEGRAM_API_PROXY_SECRET"
           fi
         fi
         exec /usr/local/bin/telegram-bot-api "$$@"

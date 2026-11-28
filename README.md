@@ -219,11 +219,14 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `CHILD_NICE` | `10` | `yt-dlp`/`ffmpeg` process priority (0 — normal, 19 — lowest) |
 | `BLOCK_PRIVATE_URLS` | `true` | Block links to private networks and `localhost` |
 | `MEDIA_PROXY_URL` | — | Proxy for yt-dlp downloads only; `PROXY_URL` still works as an alias |
-| `TELEGRAM_API_PROXY_TYPE` | `http` | TDLib proxy type for the local Bot API server (`http` / `socks5`) |
+| `TELEGRAM_API_PROXY_TYPE` | `http` | TDLib proxy type for the local Bot API server (`http` / `socks5` / `mtproto`) |
 | `TELEGRAM_API_PROXY_SERVER` | — | Proxy host for the local Bot API server (no scheme) |
 | `TELEGRAM_API_PROXY_PORT` | — | Proxy port for the local Bot API server (required with the host) |
-| `TELEGRAM_API_PROXY_LOGIN` | — | Optional proxy login |
-| `TELEGRAM_API_PROXY_PASSWORD` | — | Optional proxy password |
+| `TELEGRAM_API_PROXY_LOGIN` | — | Optional proxy login (unused for `mtproto`) |
+| `TELEGRAM_API_PROXY_PASSWORD` | — | Optional proxy password (unused for `mtproto`) |
+| `TELEGRAM_API_PROXY_SECRET` | — | Secret for `mtproto`, copied from a `t.me/proxy?server=…&port=…&secret=…` link |
+
+An MTProto proxy link like `https://t.me/proxy?server=proxy.example.com&port=8888&secret=<secret>` maps to `TELEGRAM_API_PROXY_TYPE=mtproto`, `TELEGRAM_API_PROXY_SERVER=proxy.example.com`, `TELEGRAM_API_PROXY_PORT=8888` and `TELEGRAM_API_PROXY_SECRET=<secret>`.
 
 ---
 

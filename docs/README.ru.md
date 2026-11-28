@@ -218,11 +218,14 @@ nix run github:antlis/tg-media-bot   # flakes фиксируют nixpkgs; `nix f
 | `CHILD_NICE` | `10` | Приоритет процессов `yt-dlp`/`ffmpeg` (0 — обычный, 19 — минимальный) |
 | `BLOCK_PRIVATE_URLS` | `true` | Блокировать ссылки на локальные сети и `localhost` |
 | `MEDIA_PROXY_URL` | — | Прокси только для загрузок yt-dlp; `PROXY_URL` работает как псевдоним |
-| `TELEGRAM_API_PROXY_TYPE` | `http` | Тип прокси для локального Bot API сервера (TDLib): `http` / `socks5` |
+| `TELEGRAM_API_PROXY_TYPE` | `http` | Тип прокси для локального Bot API сервера (TDLib): `http` / `socks5` / `mtproto` |
 | `TELEGRAM_API_PROXY_SERVER` | — | Хост прокси для локального Bot API сервера (без схемы) |
 | `TELEGRAM_API_PROXY_PORT` | — | Порт прокси (обязателен при указании хоста) |
-| `TELEGRAM_API_PROXY_LOGIN` | — | Логин прокси (необязательно) |
-| `TELEGRAM_API_PROXY_PASSWORD` | — | Пароль прокси (необязательно) |
+| `TELEGRAM_API_PROXY_LOGIN` | — | Логин прокси (необязательно, не используется для `mtproto`) |
+| `TELEGRAM_API_PROXY_PASSWORD` | — | Пароль прокси (необязательно, не используется для `mtproto`) |
+| `TELEGRAM_API_PROXY_SECRET` | — | Секрет для `mtproto` из ссылки `t.me/proxy?server=…&port=…&secret=…` |
+
+Ссылка MTProto вида `https://t.me/proxy?server=proxy.example.com&port=8888&secret=<secret>` соответствует `TELEGRAM_API_PROXY_TYPE=mtproto`, `TELEGRAM_API_PROXY_SERVER=proxy.example.com`, `TELEGRAM_API_PROXY_PORT=8888` и `TELEGRAM_API_PROXY_SECRET=<secret>`.
 
 ---
 
