@@ -12,11 +12,43 @@
 
 services:
   telegram-bot-api:
-    image: aiogram/telegram-bot-api:latest
+    # Patched upstream build: the stock image cannot route TDLib's own
+    # connection to Telegram through a proxy.
+    image: ghcr.io/avbor/docker-telegram-bot-api:latest
     environment:
       TELEGRAM_API_ID: ${TELEGRAM_API_ID}
       TELEGRAM_API_HASH: ${TELEGRAM_API_HASH}
-      TELEGRAM_LOCAL: "true"
+      TELEGRAM_API_PROXY_TYPE: ${TELEGRAM_API_PROXY_TYPE:-http}
+      TELEGRAM_API_PROXY_SERVER: ${TELEGRAM_API_PROXY_SERVER:-}
+      TELEGRAM_API_PROXY_PORT: ${TELEGRAM_API_PROXY_PORT:-}
+      TELEGRAM_API_PROXY_LOGIN: ${TELEGRAM_API_PROXY_LOGIN:-}
+      TELEGRAM_API_PROXY_PASSWORD: ${TELEGRAM_API_PROXY_PASSWORD:-}
+      TELEGRAM_API_PROXY_SECRET: ${TELEGRAM_API_PROXY_SECRET:-}
+    # The image drops privileges itself; start as root only to fix the volume
+    # ownership after a fresh volume is created.
+    user: root
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        chown -R telegram-bot-api:telegram-bot-api /var/lib/telegram-bot-api
+        set -- --local --http-port=8081 --dir=/var/lib/telegram-bot-api --temp-dir=/var/lib/telegram-bot-api/temp --username=telegram-bot-api --groupname=telegram-bot-api
+        if [ -n "$$TELEGRAM_API_PROXY_SERVER" ]; then
+          if [ -z "$$TELEGRAM_API_PROXY_PORT" ]; then
+            echo "TELEGRAM_API_PROXY_PORT is required when TELEGRAM_API_PROXY_SERVER is set" >&2
+            exit 1
+          fi
+          set -- "$$@" --tdlib-proxy-type="$$TELEGRAM_API_PROXY_TYPE" --proxy-server="$$TELEGRAM_API_PROXY_SERVER" --proxy-port="$$TELEGRAM_API_PROXY_PORT"
+          if [ -n "$$TELEGRAM_API_PROXY_LOGIN" ]; then
+            set -- "$$@" --proxy-login="$$TELEGRAM_API_PROXY_LOGIN"
+          fi
+          if [ -n "$$TELEGRAM_API_PROXY_PASSWORD" ]; then
+            set -- "$$@" --proxy-password="$$TELEGRAM_API_PROXY_PASSWORD"
+          fi
+          if [ -n "$$TELEGRAM_API_PROXY_SECRET" ]; then
+            set -- "$$@" --proxy-secret="$$TELEGRAM_API_PROXY_SECRET"
+          fi
+        fi
+        exec /usr/local/bin/telegram-bot-api "$$@"
     volumes:
       - bot-api-data:/var/lib/telegram-bot-api
       # Read-only view of the bot's downloads, at the same path as in the bot
@@ -33,7 +65,7 @@ services:
     cpus: 1.0
     pids_limit: 64
     healthcheck:
-      test: ["CMD", "nc", "-z", "127.0.0.1", "8081"]
+      test: ["CMD", "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:8081/"]
       interval: 10s
       timeout: 5s
       retries: 5
