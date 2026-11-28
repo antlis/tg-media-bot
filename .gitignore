@@ -4,3 +4,6 @@
 /cookies
 /plugins/*
 !/plugins/.gitkeep
+
+# Devenv
+.devenv*

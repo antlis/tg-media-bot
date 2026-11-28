@@ -121,6 +121,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now tg-media-bot
 ```bash
 nix run github:antlis/tg-media-bot        # BOT_TOKEN etc. se toman del entorno
 nix develop                              # shell de desarrollo: cargo + yt-dlp + ffmpeg + deno
+devenv shell                             # lo mismo con el CLI de devenv
+devenv tasks run cargo:fmt               # formatear; también cargo:lint / cargo:test
+devenv tasks run cargo:check             # comprobar fmt + clippy + tests
 ```
 
 Para home-manager, importa `homeManagerModules.default` y activa
