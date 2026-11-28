@@ -218,7 +218,12 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `MIN_FREE_DISK_MB` | `300` | Minimum free disk before a download may start |
 | `CHILD_NICE` | `10` | `yt-dlp`/`ffmpeg` process priority (0 — normal, 19 — lowest) |
 | `BLOCK_PRIVATE_URLS` | `true` | Block links to private networks and `localhost` |
-| `PROXY_URL` | — | Proxy for bypassing regional blocks (SOCKS5 / HTTP) |
+| `MEDIA_PROXY_URL` | — | Proxy for yt-dlp downloads only; `PROXY_URL` still works as an alias |
+| `TELEGRAM_API_PROXY_TYPE` | `http` | TDLib proxy type for the local Bot API server (`http` / `socks5`) |
+| `TELEGRAM_API_PROXY_SERVER` | — | Proxy host for the local Bot API server (no scheme) |
+| `TELEGRAM_API_PROXY_PORT` | — | Proxy port for the local Bot API server (required with the host) |
+| `TELEGRAM_API_PROXY_LOGIN` | — | Optional proxy login |
+| `TELEGRAM_API_PROXY_PASSWORD` | — | Optional proxy password |
 
 ---
 

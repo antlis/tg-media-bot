@@ -239,7 +239,7 @@ impl Config {
             audio_quality: env.get("AUDIO_QUALITY").unwrap_or_else(|| "4".to_string()),
             cookies_file: env.get("COOKIES_FILE").map(PathBuf::from),
             browser_cookies,
-            proxy_url: env.get("PROXY_URL"),
+            proxy_url: env.get("MEDIA_PROXY_URL").or_else(|| env.get("PROXY_URL")),
             plugin_dir: env.get("PLUGIN_DIR").map(PathBuf::from),
             ytdlp_bin: env.get("YTDLP_PATH").unwrap_or_else(|| "yt-dlp".to_string()),
             ffmpeg_bin: env.get("FFMPEG_PATH").unwrap_or_else(|| "ffmpeg".to_string()),
@@ -320,6 +320,15 @@ mod tests {
         assert!(Config::from_env(&Env::from_pairs(&[])).is_err());
         let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("ALLOWED_USERS", "1,x")]);
         assert!(Config::from_env(&env).is_err());
+    }
+
+    #[test]
+    fn media_proxy_url_falls_back_to_legacy_name() {
+        let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("PROXY_URL", "old")]);
+        assert_eq!(Config::from_env(&env).unwrap().proxy_url.as_deref(), Some("old"));
+
+        let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("PROXY_URL", "old"), ("MEDIA_PROXY_URL", "new")]);
+        assert_eq!(Config::from_env(&env).unwrap().proxy_url.as_deref(), Some("new"));
     }
 
     #[test]

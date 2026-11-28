@@ -217,7 +217,12 @@ nix run github:antlis/tg-media-bot   # flakes фіксують nixpkgs; `nix fla
 | `MIN_FREE_DISK_MB` | `300` | Мінімальний залишок вільного диска для старту завантаження |
 | `CHILD_NICE` | `10` | Пріоритет процесів `yt-dlp`/`ffmpeg` (0 — звичайний, 19 — мінімальний) |
 | `BLOCK_PRIVATE_URLS` | `true` | Блокувати посилання на локальні мережі та `localhost` |
-| `PROXY_URL` | — | Проксі для обходу регіональних обмежень (SOCKS5 / HTTP) |
+| `MEDIA_PROXY_URL` | — | Проксі лише для завантажень yt-dlp; `PROXY_URL` працює як псевдонім |
+| `TELEGRAM_API_PROXY_TYPE` | `http` | Тип проксі для локального сервера Bot API (TDLib): `http` / `socks5` |
+| `TELEGRAM_API_PROXY_SERVER` | — | Хост проксі для локального сервера Bot API (без схеми) |
+| `TELEGRAM_API_PROXY_PORT` | — | Порт проксі (обов'язковий, якщо вказано хост) |
+| `TELEGRAM_API_PROXY_LOGIN` | — | Логін проксі (необов'язково) |
+| `TELEGRAM_API_PROXY_PASSWORD` | — | Пароль проксі (необов'язково) |
 
 ---
 
