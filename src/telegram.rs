@@ -506,8 +506,8 @@ impl Bot {
                         form = form.part("thumbnail", tpart);
                     }
                 }
-                // Generous floor of ~64 KB/s before giving up on an upload.
-                timeout = Duration::from_secs((120 + len / 65_536).min(4 * 3600));
+                // Local Bot API uploads through a proxy can queue for minutes.
+                timeout = Duration::from_secs((900 + len / 65_536).min(4 * 3600));
             }
         }
 
