@@ -453,7 +453,8 @@ fn base_args(cfg: &Config, net: &NetOpts) -> Vec<String> {
     if net.cookies {
         if let Some(file) = cfg.cookies_path() {
             a.extend(["--cookies".to_string(), file.display().to_string()]);
-        } else if let Some(browser) = &cfg.browser_cookies {
+        }
+        if let Some(browser) = &cfg.browser_cookies {
             a.extend(["--cookies-from-browser".to_string(), browser.clone()]);
         }
     }
