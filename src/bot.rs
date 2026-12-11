@@ -170,12 +170,8 @@ fn parse_command<'a>(text: &'a str, bot_username: &str) -> Option<(String, &'a s
 
 fn is_addressed(msg: &Message, text: &str, bot_id: i64, bot_username: &str) -> bool {
     !msg.chat.is_group()
-        || msg.reply_to_message
-            .as_ref()
-            .and_then(|r| r.from.as_ref())
-            .is_some_and(|f| f.id == bot_id)
-        || (!bot_username.is_empty()
-            && text.to_lowercase().contains(&format!("@{}", bot_username.to_lowercase())))
+        || msg.reply_to_message.as_ref().and_then(|r| r.from.as_ref()).is_some_and(|f| f.id == bot_id)
+        || (!bot_username.is_empty() && text.to_lowercase().contains(&format!("@{}", bot_username.to_lowercase())))
 }
 
 fn urls_of(msg: &Message, text: &str, allowed: &[String], filter: bool) -> Vec<String> {
