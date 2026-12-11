@@ -68,6 +68,51 @@ pub fn host_of(url: &str) -> Option<String> {
     }
 }
 
+pub const DEFAULT_ALLOWED_DOMAINS: &[&str] = &[
+    "youtube.com",
+    "youtu.be",
+    "youtube-nocookie.com",
+    "music.youtube.com",
+    "x.com",
+    "twitter.com",
+    "vxtwitter.com",
+    "fxtwitter.com",
+    "instagram.com",
+    "tiktok.com",
+    "vm.tiktok.com",
+    "soundcloud.com",
+    "rutube.ru",
+    "vimeo.com",
+    "reddit.com",
+    "redd.it",
+    "twitch.tv",
+    "clips.twitch.tv",
+    "dailymotion.com",
+    "facebook.com",
+    "fb.watch",
+    "bandcamp.com",
+    "bilibili.com",
+    "b23.tv",
+    "vk.com",
+    "vkvideo.ru",
+];
+
+pub fn default_allowed_domains() -> Vec<String> {
+    DEFAULT_ALLOWED_DOMAINS.iter().map(|s| (*s).to_string()).collect()
+}
+
+/// True when `url` host is on the allowlist (or the list is empty = allow all).
+/// Matches exact host or any subdomain.
+pub fn url_allowed(url: &str, allowed: &[String]) -> bool {
+    if allowed.is_empty() {
+        return true;
+    }
+    let Some(host) = host_of(url) else {
+        return false;
+    };
+    allowed.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
 /// True if the URL points at this machine or a private network. Stops users
 /// from making the bot fetch internal services (SSRF) and post the result.
 pub fn is_private_url(url: &str) -> bool {
@@ -295,5 +340,16 @@ mod tests {
         assert_eq!(sanitize_filename("...", 100), "media");
         assert_eq!(sanitize_filename("Привет мир", 9), "Прив");
         assert_eq!(truncate_chars("Привет", 3), "При");
+    }
+
+    #[test]
+    fn allowed_domains() {
+        let allowed: Vec<String> = vec!["youtube.com".into(), "youtu.be".into()];
+        assert!(url_allowed("https://www.youtube.com/watch?v=1", &allowed));
+        assert!(url_allowed("https://music.youtube.com/watch?v=1", &allowed));
+        assert!(url_allowed("https://youtu.be/abc", &allowed));
+        assert!(!url_allowed("https://example.com/watch?v=1", &allowed));
+        assert!(!url_allowed("https://notyoutube.com/x", &allowed));
+        assert!(url_allowed("https://anything.example", &[])); // empty = allow all
     }
 }
