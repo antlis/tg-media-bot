@@ -54,6 +54,8 @@ pub struct Config {
     pub max_height: u32,
     pub min_free_mb: u64,
     pub block_private: bool,
+    /// Empty = allow all domains. Non-empty = only these hosts (+ subdomains) in unsolicited group messages.
+    pub allowed_domains: Vec<String>,
     pub progress_interval: u64,
 
     pub concurrent_fragments: u32,
@@ -205,6 +207,21 @@ impl Config {
             None
         };
 
+        let allowed_domains = match env.get("ALLOWED_DOMAINS") {
+            None => crate::util::default_allowed_domains(),
+            Some(v) if v == "*" || v.eq_ignore_ascii_case("all") => Vec::new(),
+            Some(v) => {
+                let mut out = crate::util::default_allowed_domains();
+                for part in v.split(',') {
+                    let d = part.trim().trim_start_matches('.').to_ascii_lowercase();
+                    if !d.is_empty() && !out.iter().any(|x| x == &d) {
+                        out.push(d);
+                    }
+                }
+                out
+            }
+        };
+
         Ok(Config {
             bot_token,
             api_url,
@@ -227,6 +244,7 @@ impl Config {
             max_height: env.num("MAX_HEIGHT", 1080u32)?.max(144),
             min_free_mb: env.num("MIN_FREE_DISK_MB", 300u64)?,
             block_private: env.flag("BLOCK_PRIVATE_URLS", true),
+            allowed_domains,
             progress_interval: env.num("PROGRESS_INTERVAL", 5u64)?.max(2),
             concurrent_fragments: env.num("CONCURRENT_FRAGMENTS", 4u32)?.clamp(1, 32),
             rate_limit: env.get("DOWNLOAD_RATE_LIMIT"),

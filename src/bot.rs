@@ -168,7 +168,13 @@ fn parse_command<'a>(text: &'a str, bot_username: &str) -> Option<(String, &'a s
     Some((name.to_ascii_lowercase(), args.trim()))
 }
 
-fn urls_of(msg: &Message, text: &str) -> Vec<String> {
+fn is_addressed(msg: &Message, text: &str, bot_id: i64, bot_username: &str) -> bool {
+    !msg.chat.is_group()
+        || msg.reply_to_message.as_ref().and_then(|r| r.from.as_ref()).is_some_and(|f| f.id == bot_id)
+        || (!bot_username.is_empty() && text.to_lowercase().contains(&format!("@{}", bot_username.to_lowercase())))
+}
+
+fn urls_of(msg: &Message, text: &str, allowed: &[String], filter: bool) -> Vec<String> {
     let mut urls = util::extract_urls(text, MAX_LINKS_PER_MESSAGE);
     for e in msg.entities.iter().chain(&msg.caption_entities) {
         if let Some(u) = e.url.as_deref().filter(|_| e.kind == "text_link") {
@@ -176,6 +182,9 @@ fn urls_of(msg: &Message, text: &str) -> Vec<String> {
                 urls.push(u.to_string());
             }
         }
+    }
+    if filter {
+        urls.retain(|u| util::url_allowed(u, allowed));
     }
     urls
 }
@@ -338,12 +347,9 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
         return;
     }
 
-    let urls = urls_of(&msg, &text);
+    let addressed = is_addressed(&msg, &text, app.bot.id, &app.bot.username);
+    let urls = urls_of(&msg, &text, &app.cfg.allowed_domains, msg.chat.is_group() && !addressed);
     if urls.is_empty() {
-        let addressed = !msg.chat.is_group()
-            || msg.reply_to_message.as_ref().and_then(|r| r.from.as_ref()).is_some_and(|f| f.id == app.bot.id)
-            || (!app.bot.username.is_empty()
-                && text.to_lowercase().contains(&format!("@{}", app.bot.username.to_lowercase())));
         if addressed && msg.text.is_some() {
             app.say(ctx.chat, ctx.thread, t.nudge, None).await;
         }
@@ -388,7 +394,7 @@ async fn run_command(app: &Arc<App>, msg: &Message, ctx: &Ctx, cmd: &str, args: 
         }
         // Force the question even when a default quality is set.
         "formats" => {
-            let urls = urls_of(msg, args);
+            let urls = urls_of(msg, args, &app.cfg.allowed_domains, false);
             if urls.is_empty() {
                 app.say(chat, thread, t.formats_usage, None).await;
             } else {

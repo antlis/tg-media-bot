@@ -218,6 +218,7 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `MIN_FREE_DISK_MB` | `300` | Minimum free disk before a download may start |
 | `CHILD_NICE` | `10` | `yt-dlp`/`ffmpeg` process priority (0 — normal, 19 — lowest) |
 | `BLOCK_PRIVATE_URLS` | `true` | Block links to private networks and `localhost` |
+| `ALLOWED_DOMAINS` | built-in popular list | Domains the bot reacts to in unsolicited group messages. Comma-separated extras are added on top of defaults; `*` allows any URL. DMs and @mention/reply/command bypass the filter. |
 | `MEDIA_PROXY_URL` | — | Proxy for yt-dlp downloads only; `PROXY_URL` still works as an alias |
 | `TELEGRAM_API_PROXY_TYPE` | `http` | TDLib proxy type for the local Bot API server (`http` / `socks5` / `mtproto`) |
 | `TELEGRAM_API_PROXY_SERVER` | — | Proxy host for the local Bot API server (no scheme) |
