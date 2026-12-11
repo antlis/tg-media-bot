@@ -255,7 +255,7 @@ impl Config {
             ffmpeg_threads: env.num("FFMPEG_THREADS", 1u32)?.max(1),
             audio_format,
             audio_quality: env.get("AUDIO_QUALITY").unwrap_or_else(|| "4".to_string()),
-            cookies_file: env.get("COOKIES_FILE").map(PathBuf::from),
+            cookies_file: env.get("COOKIES_FILE").filter(|v| !v.is_empty()).map(PathBuf::from),
             browser_cookies,
             proxy_url: env.get("MEDIA_PROXY_URL").or_else(|| env.get("PROXY_URL")),
             plugin_dir: env.get("PLUGIN_DIR").map(PathBuf::from),
