@@ -366,7 +366,10 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
             if low.contains("too large") || low.contains("too big") || low.contains("entity too large") {
                 fill(t.e_upload, &[("size", &util::fmt_size(*size))])
             } else {
-                fill(t.e_upload_net, &[("size", &util::fmt_size(*size)), ("err", &html_escape(util::truncate_chars(desc, 160)))])
+                fill(
+                    t.e_upload_net,
+                    &[("size", &util::fmt_size(*size)), ("err", &html_escape(util::truncate_chars(desc, 160)))],
+                )
             }
         }
     };
