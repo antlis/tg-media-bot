@@ -357,7 +357,18 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
             t.e_upload_big,
             &[("size", &util::fmt_size(*size)), ("max", &util::fmt_size(cfg.upload_limit_bytes()))],
         ),
-        JobError::Upload { size, .. } => fill(t.e_upload, &[("size", &util::fmt_size(*size))]),
+        JobError::Upload { size, err } => {
+            let desc = match err {
+                crate::telegram::TgError::Api { desc, .. } => desc.as_str(),
+                crate::telegram::TgError::Net(s) => s.as_str(),
+            };
+            let low = desc.to_lowercase();
+            if low.contains("too large") || low.contains("too big") || low.contains("entity too large") {
+                fill(t.e_upload, &[("size", &util::fmt_size(*size))])
+            } else {
+                fill(t.e_upload_net, &[("size", &util::fmt_size(*size)), ("err", &html_escape(util::truncate_chars(desc, 160)))])
+            }
+        }
     };
     // With a long queue the error must say which link it is about.
     format!("{}\n<code>{}</code>\n\n{body}", t.err_title, html_escape(util::truncate_chars(url, 120)))
