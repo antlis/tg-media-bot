@@ -320,8 +320,12 @@ pub fn render_status(job: &Job) -> String {
         Stage::Transcoding { pct: Some(p) } => bar(&mut text, p),
         Stage::Uploading { total } if total > 0 => {
             let sent = job.sent.load(Ordering::Relaxed).min(total);
-            bar(&mut text, sent as f32 * 100.0 / total as f32);
-            let _ = write!(text, "\n{} / {}", util::fmt_size(sent), util::fmt_size(total));
+            if sent > 0 {
+                bar(&mut text, sent as f32 * 100.0 / total as f32);
+                let _ = write!(text, "\n{} / {}", util::fmt_size(sent), util::fmt_size(total));
+            } else {
+                let _ = write!(text, "\n{}", util::fmt_size(total));
+            }
         }
         _ => {}
     }
