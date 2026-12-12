@@ -103,6 +103,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud y más 
     e_upload_net: "❌ Error al subir ({size}): {err}\nEl archivo puede haber llegado al chat igualmente; revisa antes de reintentar.",
     e_upload_big: "📦 El archivo pesa {size}: supera el límite de envío de {max}.",
     e_internal: "❌ Error interno. Los detalles están en el registro del bot.",
+    warn_upload_title: "⚠️ Estado de subida incierto",
 
     c_start: "Iniciar el bot",
     c_help: "Ayuda y sitios compatibles",

@@ -331,6 +331,7 @@ pub fn render_status(job: &Job) -> String {
 }
 
 fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
+    let mut title = t.err_title;
     let body = match err {
         JobError::Dl(DlError::Rejected(r)) => match r {
             Reject::Live => t.e_live.to_string(),
@@ -357,8 +358,8 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
             t.e_upload_big,
             &[("size", &util::fmt_size(*size)), ("max", &util::fmt_size(cfg.upload_limit_bytes()))],
         ),
-        JobError::Upload { size, err } => {
-            let desc = match err {
+        JobError::Upload { size, err: up_err } => {
+            let desc = match up_err {
                 crate::telegram::TgError::Api { desc, .. } => desc.as_str(),
                 crate::telegram::TgError::Net(s) => s.as_str(),
             };
@@ -366,6 +367,7 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
             if low.contains("too large") || low.contains("too big") || low.contains("entity too large") {
                 fill(t.e_upload, &[("size", &util::fmt_size(*size))])
             } else {
+                title = t.warn_upload_title;
                 fill(
                     t.e_upload_net,
                     &[("size", &util::fmt_size(*size)), ("err", &html_escape(util::truncate_chars(desc, 160)))],
@@ -374,7 +376,7 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
         }
     };
     // With a long queue the error must say which link it is about.
-    format!("{}\n<code>{}</code>\n\n{body}", t.err_title, html_escape(util::truncate_chars(url, 120)))
+    format!("{}\n<code>{}</code>\n\n{body}", title, html_escape(util::truncate_chars(url, 120)))
 }
 
 fn hint_text(t: &Strings, hint: Hint) -> &'static str {
@@ -1261,6 +1263,24 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
                 JobError::Dl(e) => log::info!("job {} failed: {e:?}", job.id),
                 JobError::NoSpace | JobError::TooBigToSend(_) => log::warn!("job {} refused", job.id),
             }
+            // Local Bot API can close the HTTP response after Telegram already accepted
+            // the file. Retrying would duplicate; showing "failed" confuses users.
+            let ambiguous_upload = matches!(&err, JobError::Upload { err: crate::telegram::TgError::Net(s), .. } if {
+                let low = s.to_lowercase();
+                low.contains("connection closed before message completed")
+                    || low.contains("connection reset")
+                    || low.contains("broken pipe")
+                    || low.contains("error decoding response body")
+            });
+            if ambiguous_upload {
+                log::warn!("job {} upload response lost; file may already be in chat, suppressing user error", job.id);
+                let to_delete = app.status_msg(&job.id).or(status_msg);
+                if let Some(msg) = to_delete {
+                    let _ = app.bot.delete_message(job.chat_id, msg).await;
+                }
+                return;
+            }
+
             let is_size_error =
                 matches!(&err, JobError::TooBigToSend(_) | JobError::Dl(DlError::Rejected(Reject::TooLarge { .. })))
                     || match &err {

@@ -103,6 +103,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud і ще
     e_upload_net: "❌ Помилка завантаження ({size}): {err}\nФайл міг все одно з'явитися в чаті — перевірте перед повтором.",
     e_upload_big: "📦 Файл важить {size} — більше за ліміт надсилання {max}.",
     e_internal: "❌ Внутрішня помилка. Подробиці — в журналі бота.",
+    warn_upload_title: "⚠️ Статус завантаження неясний",
 
     c_start: "Запустити бота",
     c_help: "Довідка та підтримувані сайти",
