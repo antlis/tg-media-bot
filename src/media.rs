@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use tokio::sync::watch;
 
-use crate::config::{Config, Transcode};
+use crate::config::{AudioFormat, Config, Transcode};
 use crate::proc;
 use crate::telegram::MediaKind;
 use crate::types::{Kind, Stage};
@@ -385,10 +385,56 @@ fn part_file_name(file_name: &str, index: usize, total: usize, ext: &str) -> Str
     format!("{stem} (part {index} of {total}).{ext}")
 }
 
+/// Extract the audio track when the source itself is a video (Telegram links).
+async fn extract_audio(cfg: &Config, info: &MediaInfo, input: &Path, stage: &watch::Sender<Stage>) -> Option<PathBuf> {
+    let acodec = info.acodec.as_deref()?;
+    let (ext, encode) = match cfg.audio_format {
+        AudioFormat::Mp3 => ("mp3", acodec != "mp3"),
+        AudioFormat::Auto => match acodec {
+            "aac" => ("m4a", false),
+            "mp3" => ("mp3", false),
+            _ => ("mp3", true),
+        },
+    };
+    let output = input.with_file_name(format!("audio.{ext}"));
+    let mut cmd = proc::command(&cfg.ffmpeg_bin, cfg.child_nice);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"]).arg(input);
+    cmd.args(["-vn", "-sn", "-dn"]);
+    if encode {
+        cmd.args(["-c:a", "libmp3lame", "-b:a", "192k"]);
+    } else {
+        cmd.args(["-c:a", "copy"]);
+    }
+    if ext == "m4a" {
+        cmd.args(["-movflags", "+faststart"]);
+    }
+    cmd.arg(&output);
+    cmd.stderr(Stdio::piped());
+    stage.send_replace(Stage::Processing);
+    let result = proc::run(cmd, Duration::from_secs(cfg.download_timeout), |_| ControlFlow::Continue(())).await;
+    let produced = output.metadata().map(|m| m.len() > 0).unwrap_or(false);
+    match result {
+        Ok(out) if out.ok && produced => {
+            let _ = std::fs::remove_file(input);
+            Some(output)
+        }
+        Ok(out) => {
+            log::warn!("ffmpeg audio extract failed: {}", out.stderr.trim());
+            let _ = std::fs::remove_file(&output);
+            None
+        }
+        Err(e) => {
+            log::warn!("ffmpeg audio extract failed: {e:?}");
+            let _ = std::fs::remove_file(&output);
+            None
+        }
+    }
+}
+
 /// Inspect the download, convert it only if needed, and gather upload metadata.
 pub async fn prepare(cfg: &Config, fetched: Fetched, stage: &watch::Sender<Stage>) -> Ready {
-    let Fetched { mut path, thumb, title, performer, duration, probed } = fetched;
-    let kind = probed.kind;
+    let Fetched { mut path, thumb, title, performer, duration, mut probed } = fetched;
+    let mut kind = probed.kind;
 
     // Fast path: for audio downloads where duration is already known, skip ffprobe entirely.
     if kind == Kind::Audio && duration > 0.0 {
@@ -425,6 +471,20 @@ pub async fn prepare(cfg: &Config, fetched: Fetched, stage: &watch::Sender<Stage
     let mut info = ffprobe(cfg, &path).await.unwrap_or_default();
     if info.duration <= 0.0 {
         info.duration = duration;
+    }
+
+    if kind == Kind::Audio && info.vcodec.is_some() {
+        if let Some(audio_path) = extract_audio(cfg, &info, &path, stage).await {
+            path = audio_path;
+            info.vcodec = None;
+            info.width = None;
+            info.height = None;
+            info.is_mp4 = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("m4a"));
+        } else {
+            // No usable audio track (or extraction failed): deliver the original video.
+            kind = Kind::Video;
+            probed.kind = Kind::Video;
+        }
     }
 
     let media_kind = if kind == Kind::Audio || info.vcodec.is_none() {

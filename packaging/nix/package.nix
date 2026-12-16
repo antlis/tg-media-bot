@@ -10,7 +10,7 @@
 rustPlatform.buildRustPackage {
   pname = "tg-media-bot";
   # Keep in sync with Cargo.toml (and release tags).
-  version = "1.4.0";
+  version = "1.5.0";
 
   src = lib.fileset.toSource {
     root = ../..;

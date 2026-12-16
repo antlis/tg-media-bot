@@ -57,6 +57,22 @@ fn picker_keyboard(t: &Strings, token: &str, max_height: u32) -> Value {
     })
 }
 
+/// Telegram posts expose one original video; only Video and Audio choices apply.
+fn telegram_picker_keyboard(t: &Strings, token: &str) -> Value {
+    json!({
+        "inline_keyboard": [[
+            {
+                "text": Quality::Max.label(t),
+                "callback_data": format!("q:{token}:max"),
+            },
+            {
+                "text": Quality::Audio.label(t),
+                "callback_data": format!("q:{token}:audio"),
+            },
+        ]]
+    })
+}
+
 fn default_keyboard(t: &Strings, max_height: u32) -> Value {
     let mut rows = quality_rows(t, max_height, |code| format!("d:{code}"));
     rows.push(vec![json!({ "text": t.btn_ask, "callback_data": "d:ask" })]);
@@ -206,7 +222,8 @@ async fn ask_quality(app: &Arc<App>, ctx: &Ctx, urls: Vec<String>, user_msg_id: 
     let mut duration_secs = None;
     let mut title_opt = None;
 
-    if urls.len() == 1 {
+    let tg_only = urls.iter().all(|u| crate::telegram::parse_private_link(u).is_some());
+    if urls.len() == 1 && !tg_only {
         let url = &urls[0];
         let vkey = cachekey::video_key(url);
         let mut keys: Vec<String> =
@@ -253,7 +270,7 @@ async fn ask_quality(app: &Arc<App>, ctx: &Ctx, urls: Vec<String>, user_msg_id: 
         fill(t.ask_quality_many, &[("n", &urls.len().to_string())])
     };
     let token = app.stash_urls(ctx.user, urls, user_msg_id);
-    let kb = picker_keyboard(t, &token, app.cfg.max_height);
+    let kb = if tg_only { telegram_picker_keyboard(t, &token) } else { picker_keyboard(t, &token, app.cfg.max_height) };
     app.say(ctx.chat, ctx.thread, &text, Some(kb)).await;
 }
 

@@ -12,11 +12,83 @@ use reqwest::multipart::{Form, Part};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
 use crate::config::Config;
 
 const SHORT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A private Telegram post link (`t.me/c/<chat>/[<topic>/]<message>`).
+///
+/// Only chats the bot can access can be copied; the link itself carries no
+/// credentials. `[<topic>/]` is ignored because message ids are unique in a
+/// supergroup and `copyMessage` has no source-thread parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TgLink {
+    pub chat_id: i64,
+    pub message_id: i64,
+}
+
+pub fn parse_private_link(url: &str) -> Option<TgLink> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let rest = rest.split(['?', '#']).next().unwrap_or("");
+    let (host, path) = rest.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    if !matches!(host, "t.me" | "telegram.me" | "telegram.dog") {
+        return None;
+    }
+    let segs: Vec<&str> = path.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();
+    if !(3..=4).contains(&segs.len()) || !segs[0].eq_ignore_ascii_case("c") {
+        return None;
+    }
+    let channel: i64 = segs[1].parse().ok().filter(|n| *n > 0)?;
+    let message_id: i64 = segs.last()?.parse().ok().filter(|n| *n > 0)?;
+    let chat_id: i64 = format!("-100{channel}").parse().ok()?;
+    Some(TgLink { chat_id, message_id })
+}
+
+pub fn file_stem(name: &str) -> String {
+    Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or(name).to_string()
+}
+
+pub fn media_extension(
+    file_path: &str,
+    file_name: Option<&str>,
+    mime_type: Option<&str>,
+    kind: crate::types::Kind,
+) -> String {
+    let clean = |e: &str| !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric());
+    let from =
+        |p: &str| Path::new(p).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).filter(|e| clean(e));
+    if let Some(ext) = file_name.and_then(from) {
+        return ext;
+    }
+    if let Some(ext) = from(file_path) {
+        return ext;
+    }
+    match mime_type.unwrap_or("").to_ascii_lowercase().as_str() {
+        "video/mp4" => "mp4".into(),
+        "video/webm" => "webm".into(),
+        "video/quicktime" => "mov".into(),
+        "video/x-matroska" => "mkv".into(),
+        "audio/mpeg" => "mp3".into(),
+        "audio/mp4" | "audio/x-m4a" | "audio/m4a" => "m4a".into(),
+        "audio/ogg" | "audio/opus" => "ogg".into(),
+        "audio/aac" => "aac".into(),
+        "audio/flac" | "audio/x-flac" => "flac".into(),
+        "audio/wav" | "audio/x-wav" => "wav".into(),
+        _ => match kind {
+            crate::types::Kind::Audio => "m4a",
+            crate::types::Kind::Video => "mp4",
+        }
+        .into(),
+    }
+}
 
 #[derive(Debug)]
 pub enum TgError {
@@ -105,9 +177,22 @@ pub struct Entity {
     pub url: Option<String>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 pub struct FileRef {
     pub file_id: String,
+    pub file_size: Option<u64>,
+    pub duration: Option<u32>,
+    pub height: Option<u32>,
+    pub file_name: Option<String>,
+    pub mime_type: Option<String>,
+    pub title: Option<String>,
+    pub performer: Option<String>,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct TgFile {
+    pub file_size: Option<u64>,
+    pub file_path: Option<String>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -126,7 +211,9 @@ pub struct Message {
     pub is_topic_message: bool,
     pub reply_to_message: Option<Box<Message>>,
     pub video: Option<FileRef>,
+    pub animation: Option<FileRef>,
     pub audio: Option<FileRef>,
+    pub voice: Option<FileRef>,
     pub document: Option<FileRef>,
 }
 
@@ -208,6 +295,7 @@ pub struct Media<'a> {
 pub struct Bot {
     http: reqwest::Client,
     base: String,
+    file_base: String,
     pub id: i64,
     pub username: String,
 }
@@ -223,7 +311,13 @@ impl Bot {
             .user_agent(concat!("tg-media-bot/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| format!("http client: {e}"))?;
-        Ok(Bot { http, base: format!("{}/bot{}", cfg.api_url, cfg.bot_token), id: 0, username: String::new() })
+        Ok(Bot {
+            http,
+            base: format!("{}/bot{}", cfg.api_url, cfg.bot_token),
+            file_base: format!("{}/file/bot{}", cfg.api_url, cfg.bot_token),
+            id: 0,
+            username: String::new(),
+        })
     }
 
     async fn finish<T: DeserializeOwned>(resp: Result<reqwest::Response, reqwest::Error>) -> Result<T, TgError> {
@@ -276,6 +370,60 @@ impl Bot {
             }
         }
         Ok((next, updates))
+    }
+
+    /// Forward a message into `chat_id` and return the resulting message, used
+    /// to obtain a `file_id` for a private post link. Callers delete the copy.
+    pub async fn forward_message(
+        &self,
+        chat_id: i64,
+        from_chat_id: i64,
+        message_id: i64,
+        thread_id: Option<i64>,
+    ) -> Result<Message, TgError> {
+        let mut body = json!({
+            "chat_id": chat_id,
+            "from_chat_id": from_chat_id,
+            "message_id": message_id,
+            "disable_notification": true,
+        });
+        if let Some(t) = thread_id {
+            body["message_thread_id"] = json!(t);
+        }
+        self.call("forwardMessage", &body, Duration::from_secs(60)).await
+    }
+
+    pub async fn get_file(&self, file_id: &str) -> Result<TgFile, TgError> {
+        self.call("getFile", &json!({ "file_id": file_id }), Duration::from_secs(60)).await
+    }
+
+    /// Stream a Bot API file (from `getFile`) to `dest`. Calls `on_progress`
+    /// after each written chunk with `(bytes_written, total_bytes)`.
+    pub async fn download_file(
+        &self,
+        file_path: &str,
+        dest: &Path,
+        timeout: Duration,
+        total_hint: Option<u64>,
+        mut on_progress: impl FnMut(u64, Option<u64>),
+    ) -> Result<u64, TgError> {
+        let url = format!("{}/{}", self.file_base, file_path.trim_start_matches('/'));
+        let resp = self.http.get(url).timeout(timeout).send().await.map_err(net)?;
+        if !resp.status().is_success() {
+            return Err(TgError::Net(format!("file download failed: HTTP {}", resp.status())));
+        }
+        let total = resp.content_length().or(total_hint);
+        let mut file =
+            tokio::fs::File::create(dest).await.map_err(|e| TgError::Net(format!("{}: {e}", dest.display())))?;
+        let mut stream = resp.bytes_stream();
+        let mut written = 0u64;
+        while let Some(chunk) = stream.try_next().await.map_err(net)? {
+            file.write_all(&chunk).await.map_err(|e| TgError::Net(format!("{}: {e}", dest.display())))?;
+            written += chunk.len() as u64;
+            on_progress(written, total);
+        }
+        file.flush().await.map_err(|e| TgError::Net(format!("{}: {e}", dest.display())))?;
+        Ok(written)
     }
 
     pub async fn send_message(
@@ -531,4 +679,25 @@ async fn file_part(path: &Path, name: &str, sent: Option<Arc<AtomicU64>>) -> Res
     });
     let part = Part::stream_with_length(reqwest::Body::wrap_stream(stream), len).file_name(name.to_string());
     Ok((part, len))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_private_post_links() {
+        assert_eq!(
+            parse_private_link("https://t.me/c/3753620582/667/9626"),
+            Some(TgLink { chat_id: -1003753620582, message_id: 9626 })
+        );
+        assert_eq!(
+            parse_private_link("http://www.t.me/c/123456/789?single"),
+            Some(TgLink { chat_id: -100123456, message_id: 789 })
+        );
+        assert_eq!(parse_private_link("https://telegram.me/c/42/7"), Some(TgLink { chat_id: -10042, message_id: 7 }));
+        assert_eq!(parse_private_link("https://t.me/somechannel/123"), None);
+        assert_eq!(parse_private_link("https://t.me/c/abc/123"), None);
+        assert_eq!(parse_private_link("https://youtube.com/c/123/456"), None);
+    }
 }

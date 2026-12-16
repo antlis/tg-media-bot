@@ -90,6 +90,8 @@ pub const DEFAULT_ALLOWED_DOMAINS: &[&str] = &[
     "dailymotion.com",
     "facebook.com",
     "fb.watch",
+    "t.me",
+    "telegram.me",
     "bandcamp.com",
     "bilibili.com",
     "b23.tv",

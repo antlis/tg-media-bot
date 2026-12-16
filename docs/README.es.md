@@ -37,7 +37,8 @@ Gracias al motor `yt-dlp` el bot soporta **más de 1000 servicios**, incluidos:
 - **Instagram** (Reels, publicaciones, historias)
 - **X (Twitter)** (vídeo y GIF)
 - **Reddit** (vídeo con sonido)
-- **VK y Rutube**
+- **Telegram** (enlaces públicos a publicaciones y enlaces privados `t.me/c/...` de chats donde está el bot)
+- **VK & Rutube**
 - **Twitch** (clips y VOD)
 - **Vimeo, SoundCloud, Pinterest** y muchos más
 

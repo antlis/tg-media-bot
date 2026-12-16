@@ -23,10 +23,10 @@ use crate::media::{self, Ready};
 use crate::plugins::Plugins;
 use crate::state::{CacheEntry, SavedJob, Store};
 use crate::sys;
-use crate::telegram::{Bot, Media, MediaKind, Message, Source, TgError, User};
+use crate::telegram::{self, Bot, Media, MediaKind, Message, Source, TgError, User};
 use crate::types::{Kind, Quality, Stage};
 use crate::util::{self, html_escape};
-use crate::ytdlp::{self, DlError, Hint, Outcome, Probed, Reject};
+use crate::ytdlp::{self, DlError, Fetched, Hint, Outcome, Probed, Reject};
 
 const FLOOD_RETRIES: u32 = 3;
 const FLOOD_MAX_WAIT: u64 = 300;
@@ -644,7 +644,7 @@ impl App {
         if let Some(entry) = jobs.get_mut(&id) {
             entry.abort = Some(handle.abort_handle());
         }
-        if cached_title.is_none() || job.thumb_url().is_none() {
+        if telegram::parse_private_link(&req.url).is_none() && (cached_title.is_none() || job.thumb_url().is_none()) {
             let app = self.clone();
             let job_arc = job.clone();
             let url = req.url.clone();
@@ -1139,6 +1139,15 @@ impl App {
         }
         tokio::fs::create_dir_all(dir).await.map_err(|e| JobError::Dl(DlError::Internal(e.to_string())))?;
 
+        if let Some(link) = telegram::parse_private_link(&job.url) {
+            let fetched = self.fetch_telegram(job, link, dir).await.map_err(JobError::Dl)?;
+            job.set_title(&fetched.title);
+            self.store.title_put(&job.video_key, &fetched.title);
+            let ready = media::prepare(&self.cfg, fetched, &job.stage).await;
+            drop(dl_slot);
+            return self.deliver_ready(job, ready).await;
+        }
+
         let (kind, cap) = (job.quality.kind(), job.quality.cap());
         let lookup = |p: &Probed| self.store.cache_find(&probe_keys(job, p));
         // Two rounds at most: a cache hit whose file_id turns out dead is
@@ -1179,44 +1188,138 @@ impl App {
                     // downloading while this file is being streamed to Telegram.
                     drop(dl_slot.take());
 
-                    log::info!(
-                        "job {} downloaded: {} ({}, {:?})",
-                        job.id,
-                        ready.file_name,
-                        util::fmt_size(ready.size),
-                        ready.kind
-                    );
-                    let parts = media::split(&self.cfg, ready, &job.stage).await.map_err(|err| match err {
-                        media::SplitError::TooBig(size) => JobError::TooBigToSend(size),
-                        media::SplitError::Failed(msg) => JobError::Dl(DlError::Internal(msg)),
-                    })?;
-                    if parts.len() > 1 {
-                        log::info!("job {} split into {} parts", job.id, parts.len());
-                    }
-                    let multi = parts.len() > 1;
-                    let mut cache = None;
-                    for part in &parts {
-                        let _up_slot = self
-                            .upload_slots
-                            .acquire()
-                            .await
-                            .map_err(|_| JobError::Dl(DlError::Internal("shutting down".into())))?;
-                        let msg =
-                            self.upload(job, part).await.map_err(|err| JobError::Upload { size: part.size, err })?;
-                        if multi {
-                            let _ = tokio::fs::remove_file(&part.path).await;
-                        } else if let Some(entry) = cache_entry(&msg, part) {
-                            cache = Some(entry);
-                        }
-                    }
-                    if let Some(entry) = cache {
-                        self.store.cache_put(&store_keys(job, &parts[0].probed), entry);
-                    }
+                    self.deliver_ready(job, ready).await?;
                     return Ok(());
                 }
             }
         }
         Err(JobError::Dl(DlError::Internal("cached file could not be re-sent".into())))
+    }
+
+    async fn deliver_ready(&self, job: &Job, ready: Ready) -> Result<(), JobError> {
+        log::info!("job {} downloaded: {} ({}, {:?})", job.id, ready.file_name, util::fmt_size(ready.size), ready.kind);
+        let parts = media::split(&self.cfg, ready, &job.stage).await.map_err(|err| match err {
+            media::SplitError::TooBig(size) => JobError::TooBigToSend(size),
+            media::SplitError::Failed(msg) => JobError::Dl(DlError::Internal(msg)),
+        })?;
+        if parts.len() > 1 {
+            log::info!("job {} split into {} parts", job.id, parts.len());
+        }
+        let multi = parts.len() > 1;
+        let mut cache = None;
+        for part in &parts {
+            let _up_slot = self
+                .upload_slots
+                .acquire()
+                .await
+                .map_err(|_| JobError::Dl(DlError::Internal("shutting down".into())))?;
+            let msg = self.upload(job, part).await.map_err(|err| JobError::Upload { size: part.size, err })?;
+            if multi {
+                let _ = tokio::fs::remove_file(&part.path).await;
+            } else if let Some(entry) = cache_entry(&msg, part) {
+                cache = Some(entry);
+            }
+        }
+        if let Some(entry) = cache {
+            self.store.cache_put(&store_keys(job, &parts[0].probed), entry);
+        }
+        Ok(())
+    }
+
+    async fn fetch_telegram(&self, job: &Job, link: telegram::TgLink, dir: &Path) -> Result<Fetched, DlError> {
+        job.stage.send_replace(Stage::Probing);
+        let copied = self
+            .bot
+            .forward_message(job.chat_id, link.chat_id, link.message_id, job.thread_id)
+            .await
+            .map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
+        let copied_id = copied.message_id;
+        if let Err(e) = self.bot.delete_message(job.chat_id, copied_id).await {
+            log::warn!("could not delete temporary Telegram copy {copied_id}: {e}");
+        }
+        let (file, source_kind) = telegram_media(&copied).ok_or(DlError::Rejected(Reject::NoMedia))?;
+        let kind = if source_kind == Kind::Audio { Kind::Audio } else { job.quality.kind() };
+        let title = file
+            .title
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| copied.caption.clone().filter(|s| !s.trim().is_empty()))
+            .or_else(|| file.file_name.as_deref().map(telegram::file_stem).filter(|s| !s.trim().is_empty()))
+            .unwrap_or_else(|| "Telegram media".to_string());
+        let performer = file.performer.clone().unwrap_or_default();
+        let duration = file.duration.unwrap_or(0) as f64;
+        let height = file.height;
+        let file_size_hint = file.file_size;
+        let tg_file = self.bot.get_file(&file.file_id).await.map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
+        let file_path =
+            tg_file.file_path.clone().ok_or_else(|| DlError::Failed("telegram: file path missing".into()))?;
+        let ext = telegram::media_extension(&file_path, file.file_name.as_deref(), file.mime_type.as_deref(), kind);
+        let dest = dir.join(format!("media.{ext}"));
+        job.stage.send_replace(Stage::Downloading { pct: None, speed: None, eta: None });
+        let started = Instant::now();
+        let mut last = started;
+        let stage = &job.stage;
+        let downloaded = self
+            .bot
+            .download_file(
+                &file_path,
+                &dest,
+                Duration::from_secs(self.cfg.download_timeout.max(60)),
+                tg_file.file_size.or(file_size_hint),
+                |written, total| {
+                    if last.elapsed() >= Duration::from_millis(500) {
+                        last = Instant::now();
+                        let elapsed = started.elapsed().as_secs_f64().max(0.001);
+                        let speed = written as f64 / elapsed;
+                        let pct = total
+                            .filter(|t| *t > 0)
+                            .map(|t| (written as f64 / t as f64 * 100.0).clamp(0.0, 100.0) as f32);
+                        let eta = total
+                            .filter(|t| *t > written && speed > 0.0)
+                            .map(|t| ((t - written) as f64 / speed) as u64);
+                        stage.send_replace(Stage::Downloading { pct, speed: Some(speed), eta });
+                    }
+                },
+            )
+            .await
+            .map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
+        if downloaded == 0 {
+            return Err(DlError::Failed("telegram: downloaded file is empty".into()));
+        }
+        log::info!("job {} telegram file downloaded: {} ({})", job.id, file_path, util::fmt_size(downloaded));
+        Ok(Fetched {
+            path: dest,
+            thumb: None,
+            title,
+            performer,
+            duration,
+            probed: Probed { video_key: None, kind, height },
+        })
+    }
+}
+
+fn telegram_media(msg: &Message) -> Option<(&telegram::FileRef, Kind)> {
+    if let Some(v) = &msg.video {
+        Some((v, Kind::Video))
+    } else if let Some(v) = &msg.animation {
+        Some((v, Kind::Video))
+    } else if let Some(a) = &msg.audio {
+        Some((a, Kind::Audio))
+    } else if let Some(v) = &msg.voice {
+        Some((v, Kind::Audio))
+    } else {
+        msg.document.as_ref().map(|d| {
+            let low_name = d.file_name.as_deref().unwrap_or("").to_ascii_lowercase();
+            let mime = d.mime_type.as_deref().unwrap_or("").to_ascii_lowercase();
+            let kind = if mime.starts_with("audio/")
+                || [".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav"].iter().any(|ext| low_name.ends_with(ext))
+            {
+                Kind::Audio
+            } else {
+                Kind::Video
+            };
+            (d, kind)
+        })
     }
 }
 

@@ -37,6 +37,7 @@ Thanks to the `yt-dlp` engine the bot supports **1000+ services**, including:
 - **Instagram** (Reels, posts, stories)
 - **X (Twitter)** (video and GIFs)
 - **Reddit** (video with sound)
+- **Telegram** (public post links, plus private `t.me/c/...` links for chats the bot belongs to)
 - **VK & Rutube**
 - **Twitch** (clips and VODs)
 - **Vimeo, SoundCloud, Pinterest** and many more
