@@ -18,7 +18,7 @@ El bot está diseñado para el máximo rendimiento y el mínimo consumo de recur
 ## Características
 
 - ⚡ **Alta velocidad, bajo consumo de memoria** — núcleo en Rust con runtime asíncrono. El bot se mantiene estable incluso en los VPS más baratos.
-- 📦 **Archivos de hasta 2 GB** — un servidor local de Telegram Bot API integrado evita el límite estándar de 50 MB, y los vídeos pesados llegan en plena calidad.
+- 📦 **Archivos de hasta 2 GB por mensaje** — un servidor local de Telegram Bot API integrado evita el límite estándar de 50 MB; los vídeos y audios más grandes se dividen en partes y se envían como mensajes separados.
 - 🎯 **Selector de calidad** — botones interactivos al enviar un enlace (máximo, 1080p, 720p, 480p, 360p o solo audio). Fija una opción por defecto con `/quality`.
 - 🚀 **Caché inteligente (entrega instantánea)** — los medios descargados antes se reenvían al instante por `file_id`, sin redescargar. Los enlaces se normalizan (YouTube Shorts, publicaciones de X/Twitter, …) y los duplicados se detectan antes de iniciar la descarga.
 - 🧹 **Chat limpio** — los mensajes de servicio («Descargando…»), el menú de calidad y el mensaje original con el enlace se eliminan tras un envío correcto; el enlace de origen y el título quedan en la descripción del archivo.
@@ -211,7 +211,7 @@ Los comentarios detallados de cada opción están en [.env.example](../.env.exam
 | `USER_QUEUE_SIZE` | `100` | Tamaño máximo de la cola personal por usuario |
 | `RATE_LIMIT_PER_USER` | `1` | Cuántos enlaces de un usuario se descargan a la vez |
 | `MAX_QUEUE_SIZE` | `1000` | Tamaño máximo de la cola común del bot |
-| `MAX_FILE_SIZE_MB` | límite del API | Tamaño máximo de archivo (la calidad se ajusta al límite) |
+| `MAX_FILE_SIZE_MB` | límite del API | Tamaño máximo de cada parte en MB; el vídeo/audio más grande se divide en partes (límite de Telegram: 50 público / 2000 local) |
 | `MAX_DURATION_MIN` | `180` | Duración máxima de vídeo en minutos (0 — sin límite) |
 | `MAX_HEIGHT` | `1080` | Altura máxima de vídeo (`1440` para 2K) |
 | `MIN_FREE_DISK_MB` | `300` | Espacio libre mínimo antes de iniciar una descarga |

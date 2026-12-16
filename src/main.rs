@@ -236,7 +236,7 @@ async fn run(cfg: Config) -> i32 {
         }
     }
     log::info!(
-        "@{} online · {} · {} parallel · up to {} per file",
+        "@{} online · {} · {} parallel · up to {} per part",
         bot.username,
         if cfg.local_api { "local Bot API" } else { "api.telegram.org" },
         cfg.max_parallel,

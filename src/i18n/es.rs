@@ -13,7 +13,7 @@ Envía enlaces (puedes poner varios en un mensaje). Te preguntaré la calidad, l
 /lang — idioma\n\n\
 <b>Sitios</b>\n\
 YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud y más de 1000 (yt-dlp).",
-    help_limits: "<b>Límites</b>\nArchivo de hasta {size} · vídeo de hasta {height}p",
+    help_limits: "<b>Límites</b>\nPartes de hasta {size} · vídeo de hasta {height}p",
     help_limit_duration: " · duración de hasta {dur}",
     lang_set: "✅ Idioma: {lang}",
     nudge: "👋 Envíame un enlace para descargar.\n/help — comandos",
@@ -59,6 +59,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud y más 
     btn_cancel: "✖ Cancelar",
     btn_cancel_all: "✖ Cancelar todo",
     btn_retry: "🔄 Reintentar",
+    part_label: "Parte {i}/{n}",
 
     invalid_url: "❌ Eso no parece un enlace válido.",
     private_url: "⛔ No se permiten enlaces a direcciones locales o privadas.",
@@ -96,7 +97,6 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud y más 
     e_drm: "🔐 Este contenido está protegido con DRM y no se puede descargar.",
     e_live: "🔴 Las emisiones en directo no son compatibles: inténtalo cuando termine la emisión.",
     e_too_long: "⏱ Demasiado largo: {dur} (límite {max}).",
-    e_too_large: "📦 Demasiado grande: unos {size} (límite {max}).\nPrueba una calidad más baja o solo audio.",
     e_no_space: "💾 Al servidor le queda poco espacio en disco: inténtalo más tarde.",
     e_timeout: "⏱ Se agotó el tiempo tras {min} min.",
     e_probe_timeout: "⏱ El sitio web tardó demasiado en responder: posible problema de red o conexión.",

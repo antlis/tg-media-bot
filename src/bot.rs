@@ -40,38 +40,25 @@ fn lang_keyboard() -> Value {
 }
 
 /// Buttons for every quality choice; `data` builds the callback payload.
-/// With a known duration, heights estimated not to fit `max_bytes` are hidden.
-fn quality_rows(
-    t: &Strings,
-    max_height: u32,
-    duration_secs: Option<u64>,
-    max_bytes: u64,
-    data: impl Fn(&str) -> String,
-) -> Vec<Vec<Value>> {
+fn quality_rows(t: &Strings, max_height: u32, data: impl Fn(&str) -> String) -> Vec<Vec<Value>> {
     let button = |q: Quality| json!({ "text": q.label(t), "callback_data": data(&q.code()) });
-    let heights = Quality::heights_for_duration(max_height, duration_secs, max_bytes);
+    let heights = Quality::HEIGHTS.into_iter().filter(|h| *h <= max_height);
     let mut rows = vec![vec![button(Quality::Max), button(Quality::Audio)]];
-    let height_buttons: Vec<Value> = heights.into_iter().map(|h| button(Quality::Height(h))).collect();
+    let height_buttons: Vec<Value> = heights.map(|h| button(Quality::Height(h))).collect();
     for chunk in height_buttons.chunks(2) {
         rows.push(chunk.to_vec());
     }
     rows
 }
 
-fn picker_keyboard(t: &Strings, token: &str, max_height: u32, duration_secs: Option<u64>, max_bytes: u64) -> Value {
+fn picker_keyboard(t: &Strings, token: &str, max_height: u32) -> Value {
     json!({
-        "inline_keyboard": quality_rows(
-            t,
-            max_height,
-            duration_secs,
-            max_bytes,
-            |code| format!("q:{token}:{code}")
-        )
+        "inline_keyboard": quality_rows(t, max_height, |code| format!("q:{token}:{code}"))
     })
 }
 
 fn default_keyboard(t: &Strings, max_height: u32) -> Value {
-    let mut rows = quality_rows(t, max_height, None, u64::MAX, |code| format!("d:{code}"));
+    let mut rows = quality_rows(t, max_height, |code| format!("d:{code}"));
     rows.push(vec![json!({ "text": t.btn_ask, "callback_data": "d:ask" })]);
     json!({ "inline_keyboard": rows })
 }
@@ -266,7 +253,7 @@ async fn ask_quality(app: &Arc<App>, ctx: &Ctx, urls: Vec<String>, user_msg_id: 
         fill(t.ask_quality_many, &[("n", &urls.len().to_string())])
     };
     let token = app.stash_urls(ctx.user, urls, user_msg_id);
-    let kb = picker_keyboard(t, &token, app.cfg.max_height, duration_secs, app.cfg.max_file_bytes);
+    let kb = picker_keyboard(t, &token, app.cfg.max_height);
     app.say(ctx.chat, ctx.thread, &text, Some(kb)).await;
 }
 
@@ -593,7 +580,7 @@ async fn run_command(app: &Arc<App>, msg: &Message, ctx: &Ctx, cmd: &str, args: 
                  • <b>Disk free:</b> {}\n\n\
                  ⚙️ <b>Limits & Config:</b>\n\
                  • Parallel downloads: {} (per user: {})\n\
-                 • Max file size: {}\n\
+                 • Max part size: {}\n\
                  • Max duration: {}\n\
                  • Timeout: {}\n\
                  • Allowed users: {}\n\
@@ -793,33 +780,24 @@ mod tests {
 
     #[test]
     fn keyboards_fit_callback_limits() {
-        for kb in [
-            lang_keyboard(),
-            picker_keyboard(Lang::Uk.t(), "ffffffabc", 1080, None, u64::MAX),
-            default_keyboard(Lang::Es.t(), 1080),
-        ] {
+        for kb in
+            [lang_keyboard(), picker_keyboard(Lang::Uk.t(), "ffffffabc", 1080), default_keyboard(Lang::Es.t(), 1080)]
+        {
             for row in kb["inline_keyboard"].as_array().unwrap() {
                 for b in row.as_array().unwrap() {
                     assert!(b["callback_data"].as_str().unwrap().len() <= 64);
                 }
             }
         }
-        let all = picker_keyboard(Lang::En.t(), "t", 480, None, u64::MAX).to_string();
+        let all = picker_keyboard(Lang::En.t(), "t", 480).to_string();
         assert!(all.contains("q:t:480") && all.contains("q:t:360") && all.contains("q:t:audio"));
         assert!(all.contains("q:t:max") && !all.contains("q:t:720"));
         assert!(default_keyboard(Lang::En.t(), 1080).to_string().contains("d:ask"));
         assert_eq!(command_list(Lang::Ru.t()).len(), 9);
 
         // 2K is offered only with MAX_HEIGHT=1440.
-        assert!(!picker_keyboard(Lang::En.t(), "t", 1080, None, u64::MAX).to_string().contains("q:t:1440"));
-        assert!(picker_keyboard(Lang::En.t(), "t", 1440, None, u64::MAX).to_string().contains("q:t:1440"));
-
-        // Long videos hide heights whose estimated size exceeds 2 GB.
-        let limit_2gb = 2000 * 1024 * 1024;
-        let short = picker_keyboard(Lang::En.t(), "t", 1440, Some(600), limit_2gb).to_string();
-        assert!(short.contains("q:t:1440") && short.contains("q:t:1080"));
-        let long = picker_keyboard(Lang::En.t(), "t", 1440, Some(10_800), limit_2gb).to_string();
-        assert!(!long.contains("q:t:1080") && long.contains("q:t:480") && long.contains("q:t:360"));
+        assert!(!picker_keyboard(Lang::En.t(), "t", 1080).to_string().contains("q:t:1440"));
+        assert!(picker_keyboard(Lang::En.t(), "t", 1440).to_string().contains("q:t:1440"));
 
         let lq = crate::app::lower_quality_keyboard(Lang::En.t(), "tok", Quality::Height(1080), 1080).unwrap();
         let lq_str = lq.to_string();

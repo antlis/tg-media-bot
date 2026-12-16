@@ -13,7 +13,7 @@ pub static STRINGS: Strings = Strings {
 /lang — язык\n\n\
 <b>Сайты</b>\n\
 YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud и ещё 1000+ (yt-dlp).",
-    help_limits: "<b>Ограничения</b>\nФайл до {size} · видео до {height}p",
+    help_limits: "<b>Ограничения</b>\nЧасти до {size} · видео до {height}p",
     help_limit_duration: " · длительность до {dur}",
     lang_set: "✅ Язык: {lang}",
     nudge: "👋 Пришли ссылку для скачивания.\n/help — команды",
@@ -59,6 +59,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud и ещ
     btn_cancel: "✖ Отмена",
     btn_cancel_all: "✖ Отменить все",
     btn_retry: "🔄 Повторить",
+    part_label: "Часть {i}/{n}",
 
     invalid_url: "❌ Это не похоже на корректную ссылку.",
     private_url: "⛔ Ссылки на локальные и внутренние адреса запрещены.",
@@ -96,7 +97,6 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud и ещ
     e_drm: "🔐 Медиа защищено DRM, скачать нельзя.",
     e_live: "🔴 Прямые трансляции не поддерживаются — попробуй после окончания эфира.",
     e_too_long: "⏱ Слишком длинное: {dur} (лимит {max}).",
-    e_too_large: "📦 Слишком большое: примерно {size} (лимит {max}).\nПопробуй качество пониже или аудио.",
     e_no_space: "💾 На сервере мало места на диске — попробуй позже.",
     e_timeout: "⏱ Не уложился в {min} мин — загрузка прервана.",
     e_probe_timeout: "⏱ Сервер источника не ответил вовремя — возможно, сбой сети или сервис временно недоступен.",

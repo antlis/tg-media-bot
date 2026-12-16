@@ -360,9 +360,6 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
                 t.e_too_long,
                 &[("dur", &util::fmt_duration(*secs)), ("max", &util::fmt_duration(cfg.max_duration))],
             ),
-            Reject::TooLarge { bytes } => {
-                fill(t.e_too_large, &[("size", &util::fmt_size(*bytes)), ("max", &util::fmt_size(cfg.max_file_bytes))])
-            }
         },
         JobError::Dl(DlError::Failed(raw)) => match ytdlp::classify(raw) {
             Some(hint) => hint_text(t, hint).to_string(),
@@ -374,10 +371,9 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
         JobError::Dl(DlError::ProbeTimeout) => t.e_probe_timeout.to_string(),
         JobError::Dl(DlError::Internal(_)) => t.e_internal.to_string(),
         JobError::NoSpace => t.e_no_space.to_string(),
-        JobError::TooBigToSend(size) => fill(
-            t.e_upload_big,
-            &[("size", &util::fmt_size(*size)), ("max", &util::fmt_size(cfg.upload_limit_bytes()))],
-        ),
+        JobError::TooBigToSend(size) => {
+            fill(t.e_upload_big, &[("size", &util::fmt_size(*size)), ("max", &util::fmt_size(cfg.max_file_bytes))])
+        }
         JobError::Upload { size, err: up_err } => {
             let desc = match up_err {
                 crate::telegram::TgError::Api { desc, .. } => desc.as_str(),
@@ -1088,7 +1084,16 @@ impl App {
     }
 
     async fn upload(&self, job: &Job, ready: &Ready) -> Result<Message, TgError> {
-        let caption = (!job.minimal).then(|| build_caption(&ready.title, &job.url));
+        let caption = (!job.minimal).then(|| {
+            if let Some((index, total)) = ready.part {
+                let t = job.lang.t();
+                let label = fill(t.part_label, &[("i", &index.to_string()), ("n", &total.to_string())]);
+                let title = if ready.title.trim().is_empty() { label } else { format!("{label} · {}", ready.title) };
+                build_caption(&title, &job.url)
+            } else {
+                build_caption(&ready.title, &job.url)
+            }
+        });
         let source = if self.cfg.local_api_files { Source::LocalUri(&ready.path) } else { Source::Upload(&ready.path) };
         let mut media = Media {
             kind: ready.kind,
@@ -1181,18 +1186,31 @@ impl App {
                         util::fmt_size(ready.size),
                         ready.kind
                     );
-                    if ready.size > self.cfg.upload_limit_bytes() {
-                        return Err(JobError::TooBigToSend(ready.size));
+                    let parts = media::split(&self.cfg, ready, &job.stage).await.map_err(|err| match err {
+                        media::SplitError::TooBig(size) => JobError::TooBigToSend(size),
+                        media::SplitError::Failed(msg) => JobError::Dl(DlError::Internal(msg)),
+                    })?;
+                    if parts.len() > 1 {
+                        log::info!("job {} split into {} parts", job.id, parts.len());
                     }
-                    let _up_slot = self
-                        .upload_slots
-                        .acquire()
-                        .await
-                        .map_err(|_| JobError::Dl(DlError::Internal("shutting down".into())))?;
-                    let msg =
-                        self.upload(job, &ready).await.map_err(|err| JobError::Upload { size: ready.size, err })?;
-                    if let Some(entry) = cache_entry(&msg, &ready) {
-                        self.store.cache_put(&store_keys(job, &ready.probed), entry);
+                    let multi = parts.len() > 1;
+                    let mut cache = None;
+                    for part in &parts {
+                        let _up_slot = self
+                            .upload_slots
+                            .acquire()
+                            .await
+                            .map_err(|_| JobError::Dl(DlError::Internal("shutting down".into())))?;
+                        let msg =
+                            self.upload(job, part).await.map_err(|err| JobError::Upload { size: part.size, err })?;
+                        if multi {
+                            let _ = tokio::fs::remove_file(&part.path).await;
+                        } else if let Some(entry) = cache_entry(&msg, part) {
+                            cache = Some(entry);
+                        }
+                    }
+                    if let Some(entry) = cache {
+                        self.store.cache_put(&store_keys(job, &parts[0].probed), entry);
                     }
                     return Ok(());
                 }
@@ -1301,26 +1319,25 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
                 return;
             }
 
-            let is_size_error =
-                matches!(&err, JobError::TooBigToSend(_) | JobError::Dl(DlError::Rejected(Reject::TooLarge { .. })))
-                    || match &err {
-                        JobError::Dl(DlError::Failed(raw)) => {
-                            let low = raw.to_lowercase();
-                            low.contains("too large")
-                                || low.contains("exceeds")
-                                || low.contains("upload limit")
-                                || low.contains("max-filesize")
-                                || low.contains("file is larger")
-                        }
-                        JobError::Upload { err, .. } => {
-                            let desc = match err {
-                                crate::telegram::TgError::Api { desc, .. } => desc.to_lowercase(),
-                                crate::telegram::TgError::Net(s) => s.to_lowercase(),
-                            };
-                            desc.contains("too large") || desc.contains("too big") || desc.contains("entity too large")
-                        }
-                        _ => false,
-                    };
+            let is_size_error = matches!(&err, JobError::TooBigToSend(_))
+                || match &err {
+                    JobError::Dl(DlError::Failed(raw)) => {
+                        let low = raw.to_lowercase();
+                        low.contains("too large")
+                            || low.contains("exceeds")
+                            || low.contains("upload limit")
+                            || low.contains("max-filesize")
+                            || low.contains("file is larger")
+                    }
+                    JobError::Upload { err, .. } => {
+                        let desc = match err {
+                            crate::telegram::TgError::Api { desc, .. } => desc.to_lowercase(),
+                            crate::telegram::TgError::Net(s) => s.to_lowercase(),
+                        };
+                        desc.contains("too large") || desc.contains("too big") || desc.contains("entity too large")
+                    }
+                    _ => false,
+                };
 
             let markup = if is_size_error {
                 let token = app.stash_urls(job.user_id, vec![job.url.clone()], job.user_msg_id);
@@ -1453,7 +1470,6 @@ mod tests {
         }));
         assert!(is_transient(&JobError::Upload { size: 1, err: TgError::Net("reset".into()) }));
         assert!(!is_transient(&JobError::Dl(DlError::Failed("Private video".into()))));
-        assert!(!is_transient(&JobError::Dl(DlError::Rejected(Reject::TooLarge { bytes: 1 }))));
         assert!(!is_transient(&JobError::Upload {
             size: 1,
             err: TgError::Api { code: 400, desc: "bad request".into(), retry_after: None }

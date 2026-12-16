@@ -351,6 +351,38 @@ pub struct Ready {
     pub thumb: Option<PathBuf>,
     pub size: u64,
     pub probed: Probed,
+    /// `(index, total)` when this is one part of a split upload.
+    pub part: Option<(usize, usize)>,
+}
+
+#[derive(Debug)]
+pub enum SplitError {
+    TooBig(u64),
+    Failed(String),
+}
+
+fn split_segment_secs(duration: f64, size: u64, limit: u64) -> f64 {
+    if duration <= 0.0 || size <= limit {
+        return duration.max(1.0);
+    }
+    let target = limit as f64 * 0.85;
+    (duration * target / size as f64).max(1.0)
+}
+
+fn segment_format_for(ext: &str) -> Option<&'static str> {
+    match ext {
+        "m4a" | "mp4" | "mov" => Some("mp4"),
+        "mp3" => Some("mp3"),
+        "aac" => Some("adts"),
+        "ogg" | "oga" | "opus" => Some("ogg"),
+        "flac" => Some("flac"),
+        _ => None,
+    }
+}
+
+fn part_file_name(file_name: &str, index: usize, total: usize, ext: &str) -> String {
+    let stem = file_name.rsplit_once('.').map(|(s, _)| s).unwrap_or(file_name);
+    format!("{stem} (part {index} of {total}).{ext}")
 }
 
 /// Inspect the download, convert it only if needed, and gather upload metadata.
@@ -385,6 +417,7 @@ pub async fn prepare(cfg: &Config, fetched: Fetched, stage: &watch::Sender<Stage
                 thumb,
                 size,
                 probed,
+                part: None,
             };
         }
     }
@@ -458,7 +491,138 @@ pub async fn prepare(cfg: &Config, fetched: Fetched, stage: &watch::Sender<Stage
         thumb,
         size,
         probed,
+        part: None,
     }
+}
+
+/// Split an oversized video/audio file into parts that fit `MAX_FILE_SIZE_MB`.
+/// `-c copy` is used so splitting never re-encodes; parts land in `parts/`.
+pub async fn split(cfg: &Config, ready: Ready, stage: &watch::Sender<Stage>) -> Result<Vec<Ready>, SplitError> {
+    let limit = cfg.max_file_bytes;
+    if ready.size <= limit {
+        return Ok(vec![ready]);
+    }
+    if !matches!(ready.kind, MediaKind::Video | MediaKind::Audio) {
+        return Err(SplitError::TooBig(ready.size));
+    }
+    if ready.duration == 0 {
+        return Err(SplitError::Failed("cannot split media with unknown duration".into()));
+    }
+    let (out_ext, seg_fmt) = match ready.kind {
+        MediaKind::Video => ("mp4".to_string(), Some("mp4")),
+        MediaKind::Audio => {
+            let ext = ready.path.extension().and_then(|e| e.to_str()).unwrap_or("m4a").to_ascii_lowercase();
+            let fmt = segment_format_for(&ext);
+            (ext, fmt)
+        }
+        _ => unreachable!(),
+    };
+    let parent = ready.path.parent().unwrap_or(Path::new("."));
+    let parts_dir = parent.join("parts");
+    let mut segment_secs = split_segment_secs(ready.duration as f64, ready.size, limit);
+    let mut last_err = String::new();
+
+    for _ in 0..4 {
+        if parts_dir.exists() {
+            std::fs::remove_dir_all(&parts_dir)
+                .map_err(|e| SplitError::Failed(format!("{}: {e}", parts_dir.display())))?;
+        }
+        std::fs::create_dir_all(&parts_dir).map_err(|e| SplitError::Failed(format!("{}: {e}", parts_dir.display())))?;
+        stage.send_replace(Stage::Processing);
+
+        let pattern = parts_dir.join(format!("part-%04d.{out_ext}"));
+        let mut cmd = proc::command(&cfg.ffmpeg_bin, cfg.child_nice);
+        cmd.stderr(Stdio::piped());
+        cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"]).arg(&ready.path);
+        cmd.args([
+            "-map",
+            "0:v:0?",
+            "-map",
+            "0:a:0?",
+            "-c",
+            "copy",
+            "-f",
+            "segment",
+            "-segment_time",
+            &format!("{segment_secs:.3}"),
+            "-reset_timestamps",
+            "1",
+        ]);
+        if let Some(fmt) = seg_fmt {
+            cmd.args(["-segment_format", fmt]);
+        }
+        if ready.kind == MediaKind::Video {
+            cmd.args(["-segment_format_options", "movflags=+faststart"]);
+        }
+        cmd.arg(&pattern);
+
+        match proc::run(cmd, Duration::from_secs(cfg.download_timeout), |_| ControlFlow::Continue(())).await {
+            Ok(out) if out.ok => {}
+            Ok(out) => return Err(SplitError::Failed(format!("ffmpeg segment failed: {}", out.stderr.trim()))),
+            Err(e) => return Err(SplitError::Failed(format!("ffmpeg segment failed: {e:?}"))),
+        }
+
+        let mut files: Vec<(String, u64, PathBuf)> = Vec::new();
+        let entries =
+            std::fs::read_dir(&parts_dir).map_err(|e| SplitError::Failed(format!("{}: {e}", parts_dir.display())))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref()
+                != Some(out_ext.as_str())
+            {
+                continue;
+            }
+            let size = path.metadata().map(|m| m.len()).unwrap_or(0);
+            if size == 0 {
+                continue;
+            }
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            files.push((name, size, path));
+        }
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        if files.is_empty() {
+            last_err = "ffmpeg produced no parts".to_string();
+            segment_secs = (segment_secs / 2.0).max(1.0);
+            continue;
+        }
+
+        let max_size = files.iter().map(|(_, size, _)| *size).max().unwrap_or(0);
+        if max_size <= limit {
+            let total = files.len();
+            let approx_dur = (ready.duration as f64 / total as f64).round().max(1.0) as u32;
+            let mut parts = Vec::with_capacity(total);
+            for (i, (_, size, path)) in files.into_iter().enumerate() {
+                let index = i + 1;
+                let duration = ffprobe(cfg, &path)
+                    .await
+                    .map(|info| info.duration)
+                    .filter(|d| *d > 0.0)
+                    .map(|d| d.round().max(1.0) as u32)
+                    .unwrap_or(approx_dur);
+                parts.push(Ready {
+                    path,
+                    file_name: part_file_name(&ready.file_name, index, total, &out_ext),
+                    kind: ready.kind,
+                    title: ready.title.clone(),
+                    performer: ready.performer.clone(),
+                    duration,
+                    width: ready.width,
+                    height: ready.height,
+                    thumb: ready.thumb.clone(),
+                    size,
+                    probed: ready.probed.clone(),
+                    part: Some((index, total)),
+                });
+            }
+            let _ = std::fs::remove_file(&ready.path);
+            return Ok(parts);
+        }
+
+        last_err = format!("split part is {} (limit {})", util::fmt_size(max_size), util::fmt_size(limit));
+        let ratio = (limit as f64 * 0.85) / max_size as f64;
+        segment_secs = (segment_secs * ratio.clamp(0.1, 0.9)).max(1.0);
+    }
+    Err(SplitError::Failed(last_err))
 }
 
 #[cfg(test)]
@@ -545,6 +709,17 @@ mod tests {
             ffmpeg_args(Action::Remux { aac: false }, &hevc, &c, Path::new("in.mkv"), Path::new("out.mp4")).join(" ");
         assert!(r.contains("-c:v copy -tag:v hvc1 -c:a copy"));
         assert!(!r.contains("libx264"));
+    }
+
+    #[test]
+    fn split_math_and_names() {
+        let secs = split_segment_secs(3600.0, 3_000_000_000, 2_000_000_000);
+        assert!(secs > 1800.0 && secs < 3600.0);
+        assert_eq!(split_segment_secs(10.0, 100, 100), 10.0);
+        assert_eq!(part_file_name("Movie.mp4", 2, 5, "mp4"), "Movie (part 2 of 5).mp4");
+        assert_eq!(segment_format_for("m4a"), Some("mp4"));
+        assert_eq!(segment_format_for("mp3"), Some("mp3"));
+        assert_eq!(segment_format_for("unknown"), None);
     }
 
     #[test]

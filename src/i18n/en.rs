@@ -13,7 +13,7 @@ Send links (several per message is fine). I'll ask for the quality, put them in 
 /lang — language\n\n\
 <b>Sites</b>\n\
 YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud and 1000+ more (yt-dlp).",
-    help_limits: "<b>Limits</b>\nFile up to {size} · video up to {height}p",
+    help_limits: "<b>Limits</b>\nParts up to {size} · video up to {height}p",
     help_limit_duration: " · up to {dur} long",
     lang_set: "✅ Language: {lang}",
     nudge: "👋 Send me a link to download.\n/help — commands",
@@ -59,6 +59,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud and 100
     btn_cancel: "✖ Cancel",
     btn_cancel_all: "✖ Cancel all",
     btn_retry: "🔄 Retry",
+    part_label: "Part {i}/{n}",
 
     invalid_url: "❌ That doesn't look like a valid link.",
     private_url: "⛔ Links to local or private addresses are not allowed.",
@@ -96,7 +97,6 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud and 100
     e_drm: "🔐 This media is DRM-protected and can't be downloaded.",
     e_live: "🔴 Live streams aren't supported — try again once the stream has ended.",
     e_too_long: "⏱ Too long: {dur} (limit {max}).",
-    e_too_large: "📦 Too large: about {size} (limit {max}).\nTry a lower quality or audio.",
     e_no_space: "💾 The server is low on disk space — try again later.",
     e_timeout: "⏱ Timed out after {min} min.",
     e_probe_timeout: "⏱ The source site took too long to respond — possible network or connectivity issue.",

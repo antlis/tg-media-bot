@@ -35,7 +35,6 @@ const MAX_ATTEMPTS: usize = 8;
 pub enum Reject {
     Live,
     TooLong { secs: u64 },
-    TooLarge { bytes: u64 },
     NoMedia,
 }
 
@@ -341,14 +340,12 @@ pub struct Plan {
     pub est: Option<u64>,
 }
 
-/// Pick the best quality that is at most `cap` pixels high and fits `limit`
-/// bytes. `keep_codec` (audio): prefer AAC/MP3 sources that need no re-encode.
-pub fn plan(info: &Info, kind: Kind, cap: u32, limit: u64, keep_codec: bool) -> Result<Plan, Reject> {
+/// Pick the best quality that is at most `cap` pixels high. `keep_codec`
+/// (audio): prefer AAC/MP3 sources that need no re-encode. Size is not
+/// considered here: oversized media is split after download.
+pub fn plan(info: &Info, kind: Kind, cap: u32, keep_codec: bool) -> Result<Plan, Reject> {
     if kind == Kind::Audio {
         let est = info.audio_est();
-        if let Some(bytes) = est.filter(|e| *e > limit) {
-            return Err(Reject::TooLarge { bytes });
-        }
         let selector =
             if keep_codec { "ba[acodec^=mp4a]/ba[acodec=mp3]/ba/b[height<=?480]/b" } else { "ba/b[height<=?480]/b" };
         return Ok(Plan { selector: selector.to_string(), sort: None, audio: true, height: None, est });
@@ -356,16 +353,11 @@ pub fn plan(info: &Info, kind: Kind, cap: u32, limit: u64, keep_codec: bool) -> 
 
     let heights = info.heights();
     if heights.is_empty() {
-        // No height info (direct file links, odd extractors): take what there
-        // is, refusing only if even the smallest known variant is too big.
+        // No height info (direct file links, odd extractors): take what there is.
         let duration = info.duration();
         let known: Vec<u64> =
             info.formats.iter().filter(|f| f.is_video()).filter_map(|f| f.est_bytes(duration)).collect();
-        let smallest = known.iter().copied().min();
-        if let Some(bytes) = smallest.filter(|s| *s > limit) {
-            return Err(Reject::TooLarge { bytes });
-        }
-        let est = if known.len() == 1 { smallest } else { None };
+        let est = if known.len() == 1 { Some(known[0]) } else { None };
         return Ok(Plan { selector: "bv*+ba/b".to_string(), sort: None, audio: false, height: None, est });
     }
 
@@ -374,31 +366,24 @@ pub fn plan(info: &Info, kind: Kind, cap: u32, limit: u64, keep_codec: bool) -> 
         // Everything is above the cap: the smallest variant is the best we can do.
         candidates.push(*heights.last().expect("non-empty"));
     }
-    let mut too_big = 0;
-    for height in candidates {
-        let est = info.est_for_height(height);
-        if let Some(bytes) = est.filter(|e| *e > limit) {
-            too_big = bytes;
-            continue;
-        }
-        // H.264 plays inline everywhere and needs no re-encode. Prefer it as
-        // long as that does not cost more than a drop to 720p.
-        let h264_ok = info
-            .formats
-            .iter()
-            .filter(|f| f.is_video() && f.is_h264())
-            .filter_map(Format::height)
-            .any(|h| h <= height && h >= height.min(720));
-        let sort = if h264_ok { "vcodec:h264,res,fps,acodec:aac" } else { "res,fps,vcodec:h264,acodec:aac" };
-        return Ok(Plan {
-            selector: format!("bv*[height<=?{height}]+ba/b[height<=?{height}]/bv*+ba/b"),
-            sort: Some(sort),
-            audio: false,
-            height: Some(height),
-            est,
-        });
-    }
-    Err(Reject::TooLarge { bytes: too_big })
+    let height = candidates[0];
+    let est = info.est_for_height(height);
+    // H.264 plays inline everywhere and needs no re-encode. Prefer it as
+    // long as that does not cost more than a drop to 720p.
+    let h264_ok = info
+        .formats
+        .iter()
+        .filter(|f| f.is_video() && f.is_h264())
+        .filter_map(Format::height)
+        .any(|h| h <= height && h >= height.min(720));
+    let sort = if h264_ok { "vcodec:h264,res,fps,acodec:aac" } else { "res,fps,vcodec:h264,acodec:aac" };
+    Ok(Plan {
+        selector: format!("bv*[height<=?{height}]+ba/b[height<=?{height}]/bv*+ba/b"),
+        sort: Some(sort),
+        audio: false,
+        height: Some(height),
+        est,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -607,15 +592,8 @@ async fn download(
     cmd.args(download_args(cfg, net, plan, dir));
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
-    // Sizes are not always known up front; never let one file run past the cap.
-    let hard_cap = cfg.max_file_bytes + cfg.max_file_bytes / 10;
-    let mut overflow = 0u64;
     let result = proc::run(cmd, Duration::from_secs(cfg.download_timeout), |line| {
         if let Some(p) = parse_progress(line) {
-            if let Some(done) = p.downloaded.filter(|d| *d > hard_cap) {
-                overflow = done;
-                return ControlFlow::Break(());
-            }
             stage.send_replace(Stage::Downloading { pct: p.pct, speed: p.speed, eta: p.eta });
         } else if is_postprocess_line(line) {
             stage.send_replace(Stage::Processing);
@@ -627,7 +605,7 @@ async fn download(
     match result {
         Ok(out) if out.ok => Ok(()),
         Ok(out) => Err(DlError::Failed(error_line(&out.stderr))),
-        Err(RunError::Stopped) => Err(DlError::Rejected(Reject::TooLarge { bytes: overflow })),
+        Err(RunError::Stopped) => Err(DlError::Internal("download stopped".into())),
         Err(RunError::Timeout) => Err(DlError::DownloadTimeout),
         Err(RunError::Spawn(e)) => Err(DlError::Internal(format!("could not run yt-dlp: {e}"))),
     }
@@ -725,8 +703,7 @@ async fn attempt(
     }
     check(&info, cfg).map_err(DlError::Rejected)?;
     let kind = if info.audio_only() { Kind::Audio } else { kind };
-    let plan =
-        plan(&info, kind, cap, cfg.max_file_bytes, cfg.audio_format == AudioFormat::Auto).map_err(DlError::Rejected)?;
+    let plan = plan(&info, kind, cap, cfg.audio_format == AudioFormat::Auto).map_err(DlError::Rejected)?;
     log::debug!("plan: {plan:?}");
     let probed = Probed {
         video_key: cachekey::meta_video_key(info.extractor_key.as_deref(), info.id.as_deref()),
@@ -868,8 +845,6 @@ mod tests {
     use super::*;
     use crate::config::Env;
 
-    const MB: u64 = 1_048_576;
-
     fn cfg() -> Config {
         Config::from_env(&Env::from_pairs(&[("BOT_TOKEN", "1:x")])).unwrap()
     }
@@ -909,24 +884,17 @@ mod tests {
     }
 
     #[test]
-    fn picks_best_quality_that_fits() {
+    fn picks_best_quality_up_to_cap() {
         let i = youtube_like();
-        // 1080p (60 MB + audio) does not fit 50 MB → 720p H.264.
-        let p = plan(&i, Kind::Video, 1080, 50 * MB, true).unwrap();
-        assert_eq!(p.height, Some(720));
-        assert_eq!(p.selector, "bv*[height<=?720]+ba/b[height<=?720]/bv*+ba/b");
-        assert_eq!(p.sort, Some("vcodec:h264,res,fps,acodec:aac"));
-        assert_eq!(p.est, Some(20_000_000 + 1_700_000));
-
-        // With a 2 GB limit the cap decides; 2160p is never chosen.
-        let p = plan(&i, Kind::Video, 1080, 2000 * MB, true).unwrap();
+        // The cap decides; 2160p is never chosen even when 1080p exceeds a 50 MB part limit.
+        let p = plan(&i, Kind::Video, 1080, true).unwrap();
         assert_eq!(p.height, Some(1080));
+        assert_eq!(p.selector, "bv*[height<=?1080]+ba/b[height<=?1080]/bv*+ba/b");
+        assert_eq!(p.sort, Some("vcodec:h264,res,fps,acodec:aac"));
+        assert_eq!(p.est, Some(60_000_000 + 1_700_000));
 
         // A user-picked cap is honoured.
-        assert_eq!(plan(&i, Kind::Video, 480, 2000 * MB, true).unwrap().height, Some(360));
-
-        // Nothing fits → refused with the smallest size seen.
-        assert_eq!(plan(&i, Kind::Video, 1080, 2 * MB, true), Err(Reject::TooLarge { bytes: 6_000_000 }));
+        assert_eq!(plan(&i, Kind::Video, 480, true).unwrap().height, Some(360));
     }
 
     #[test]
@@ -938,7 +906,7 @@ mod tests {
               {"vcodec": "none", "acodec": "opus", "tbr": 128}
             ]}"#,
         );
-        let p = plan(&i, Kind::Video, 1080, 2000 * MB, true).unwrap();
+        let p = plan(&i, Kind::Video, 1080, true).unwrap();
         assert_eq!(p.height, Some(1080));
         assert_eq!(p.sort, Some("res,fps,vcodec:h264,acodec:aac"));
         // tbr-based estimate: (2000 + 128) kbit/s * 60 s
@@ -948,16 +916,14 @@ mod tests {
     #[test]
     fn audio_and_unknown_heights() {
         let i = youtube_like();
-        let p = plan(&i, Kind::Audio, 1080, 50 * MB, true).unwrap();
+        let p = plan(&i, Kind::Audio, 1080, true).unwrap();
         assert!(p.audio);
         assert!(p.selector.starts_with("ba[acodec^=mp4a]/"));
-        assert_eq!(plan(&i, Kind::Audio, 1080, 50 * MB, false).unwrap().selector, "ba/b[height<=?480]/b");
-        assert_eq!(plan(&i, Kind::Audio, 1080, MB, true), Err(Reject::TooLarge { bytes: 1_700_000 }));
+        assert_eq!(plan(&i, Kind::Audio, 1080, false).unwrap().selector, "ba/b[height<=?480]/b");
 
         let direct = info(r#"{"formats": [{"ext": "webm", "filesize": 3000000}]}"#);
-        let p = plan(&direct, Kind::Video, 1080, 50 * MB, true).unwrap();
+        let p = plan(&direct, Kind::Video, 1080, true).unwrap();
         assert_eq!((p.selector.as_str(), p.height, p.est), ("bv*+ba/b", None, Some(3_000_000)));
-        assert_eq!(plan(&direct, Kind::Video, 1080, MB, true), Err(Reject::TooLarge { bytes: 3_000_000 }));
 
         let sc = info(r#"{"formats": [{"ext": "mp3", "vcodec": "none", "acodec": "mp3", "tbr": 128}]}"#);
         assert!(sc.audio_only());

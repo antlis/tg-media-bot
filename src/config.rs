@@ -48,6 +48,7 @@ pub struct Config {
     /// Links queued in total, all users together.
     pub max_queue: usize,
     pub download_timeout: u64,
+    /// Max size of one uploaded part; larger media is split.
     pub max_file_bytes: u64,
     /// 0 = unlimited
     pub max_duration: u64,
@@ -269,15 +270,6 @@ impl Config {
             ytdlp_update_cmd: env.get("YTDLP_UPDATE_CMD"),
             ytdlp_update_hours: env.num("YTDLP_UPDATE_INTERVAL_HOURS", 24u64)?.max(1),
         })
-    }
-
-    /// Hard Telegram cap for the configured API endpoint.
-    pub fn upload_limit_bytes(&self) -> u64 {
-        if self.local_api {
-            2000 * 1_048_576
-        } else {
-            50 * 1_048_576
-        }
     }
 
     /// The cookies.txt to pass to yt-dlp, if it is configured and present.

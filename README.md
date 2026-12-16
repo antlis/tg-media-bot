@@ -18,8 +18,8 @@ The bot is built for maximum performance and minimal resource use: it idles at a
 ## Features
 
 - ⚡ **High speed, low memory** — Rust core with an async runtime. The bot stays stable even on the cheapest VPS plans.
-- 📦 **Files up to 2 GB** — a bundled local Telegram Bot API server bypasses the standard 50 MB limit, so heavy videos arrive in full quality.
-- 🎯 **Quality picker** — interactive buttons whenever you send a link (max, 1080p, 720p, 480p, 360p, or audio-only; set `MAX_HEIGHT=1440` for 2K). Unlikely-to-fit heights are hidden when the duration is known. Pin a default with `/quality`.
+- 📦 **Files up to 2 GB per message** — a bundled local Telegram Bot API server bypasses the standard 50 MB limit; larger videos and audio are split into parts and sent as separate messages.
+- 🎯 **Quality picker** — interactive buttons whenever you send a link (max, 1080p, 720p, 480p, 360p, or audio-only; set `MAX_HEIGHT=1440` for 2K). Pin a default with `/quality`.
 - 🚀 **Smart cache (instant delivery)** — previously downloaded media is resent instantly by `file_id`, with no re-download. Links are normalized (YouTube Shorts, X/Twitter posts, …) so duplicates are detected before a download even starts.
 - 🧹 **Clean chat** — service messages ("Downloading…"), the quality menu and the original link message are deleted after a successful upload; the source link and title stay in the file caption.
 - 👥 **Fair queueing** — a personal queue per user, so one spammer can't lock everyone else out.
@@ -212,7 +212,7 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `USER_QUEUE_SIZE` | `100` | Max personal queue size per user |
 | `RATE_LIMIT_PER_USER` | `1` | How many of one user's links download at once |
 | `MAX_QUEUE_SIZE` | `1000` | Max size of the shared bot-wide queue |
-| `MAX_FILE_SIZE_MB` | API limit | Largest file to send (quality is stepped down to fit) |
+| `MAX_FILE_SIZE_MB` | API limit | Max size of one uploaded part in MB; larger video/audio is split into parts (capped by Telegram: 50 public / 2000 local) |
 | `MAX_DURATION_MIN` | `180` | Longest media duration in minutes (0 — no limit) |
 | `MAX_HEIGHT` | `1080` | Max video height (`1440` for 2K; picker shows heights up to this) |
 | `MIN_FREE_DISK_MB` | `300` | Minimum free disk before a download may start |
