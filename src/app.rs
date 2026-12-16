@@ -1250,23 +1250,33 @@ impl App {
         let duration = file.duration.unwrap_or(0) as f64;
         let height = file.height;
         let file_size_hint = file.file_size;
-        let tg_file = self.bot.get_file(&file.file_id).await.map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
+        let timeout = Duration::from_secs(self.cfg.download_timeout.max(60));
+        let tg_file =
+            self.bot.get_file(&file.file_id, timeout).await.map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
         let file_path =
             tg_file.file_path.clone().ok_or_else(|| DlError::Failed("telegram: file path missing".into()))?;
         let ext = telegram::media_extension(&file_path, file.file_name.as_deref(), file.mime_type.as_deref(), kind);
         let dest = dir.join(format!("media.{ext}"));
         job.stage.send_replace(Stage::Downloading { pct: None, speed: None, eta: None });
-        let started = Instant::now();
-        let mut last = started;
-        let stage = &job.stage;
-        let downloaded = self
-            .bot
-            .download_file(
-                &file_path,
-                &dest,
-                Duration::from_secs(self.cfg.download_timeout.max(60)),
-                tg_file.file_size.or(file_size_hint),
-                |written, total| {
+        let downloaded = if let Some(src) =
+            telegram::local_file_path(&file_path, self.cfg.api_local_files_dir.as_deref())
+        {
+            let bytes = tokio::fs::copy(&src, &dest)
+                .await
+                .map_err(|e| DlError::Failed(format!("telegram: could not read local Bot API file: {e}")))?;
+            let _ = tokio::fs::remove_file(&src).await;
+            job.stage.send_replace(Stage::Downloading { pct: Some(100.0), speed: None, eta: None });
+            bytes
+        } else if Path::new(&file_path).is_absolute() {
+            return Err(DlError::Failed(
+                "telegram: local Bot API file is not readable; set API_LOCAL_FILES_DIR".into(),
+            ));
+        } else {
+            let started = Instant::now();
+            let mut last = started;
+            let stage = &job.stage;
+            self.bot
+                .download_file(&file_path, &dest, timeout, tg_file.file_size.or(file_size_hint), |written, total| {
                     if last.elapsed() >= Duration::from_millis(500) {
                         last = Instant::now();
                         let elapsed = started.elapsed().as_secs_f64().max(0.001);
@@ -1279,14 +1289,14 @@ impl App {
                             .map(|t| ((t - written) as f64 / speed) as u64);
                         stage.send_replace(Stage::Downloading { pct, speed: Some(speed), eta });
                     }
-                },
-            )
-            .await
-            .map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
+                })
+                .await
+                .map_err(|e| DlError::Failed(format!("telegram: {e}")))?
+        };
         if downloaded == 0 {
             return Err(DlError::Failed("telegram: downloaded file is empty".into()));
         }
-        log::info!("job {} telegram file downloaded: {} ({})", job.id, file_path, util::fmt_size(downloaded));
+        log::info!("job {} telegram file downloaded ({})", job.id, util::fmt_size(downloaded));
         Ok(Fetched {
             path: dest,
             thumb: None,

@@ -31,6 +31,9 @@ pub struct Config {
     /// Hand the local Bot API server a `file://` path instead of streaming the
     /// file over HTTP. Needs the temp dir shared with the server at the same path.
     pub local_api_files: bool,
+    /// Host path of the local Bot API server's `/var/lib/telegram-bot-api` dir,
+    /// used to read private-link media from disk when the server runs in `--local` mode.
+    pub api_local_files_dir: Option<PathBuf>,
     pub allowed_users: HashSet<i64>,
     pub admin_users: HashSet<i64>,
     pub default_lang: Lang,
@@ -228,6 +231,7 @@ impl Config {
             api_url,
             local_api,
             local_api_files: local_api && env.flag("LOCAL_API_SHARED_FILES", false),
+            api_local_files_dir: env.get("API_LOCAL_FILES_DIR").filter(|v| !v.is_empty()).map(PathBuf::from),
             allowed_users,
             admin_users,
             default_lang,
@@ -285,6 +289,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn dotenv_parsing() {
@@ -317,11 +322,13 @@ mod tests {
         let env = Env::from_pairs(&[
             ("BOT_TOKEN", "1:abc"),
             ("API_SERVER_URL", "http://telegram-bot-api:8081/"),
+            ("API_LOCAL_FILES_DIR", "/srv/bot-api-data"),
             ("MAX_FILE_SIZE_MB", "99999"),
         ]);
         let cfg = Config::from_env(&env).unwrap();
         assert!(cfg.local_api);
         assert_eq!(cfg.api_url, "http://telegram-bot-api:8081");
+        assert_eq!(cfg.api_local_files_dir.as_deref(), Some(Path::new("/srv/bot-api-data")));
         assert_eq!(cfg.max_file_bytes, 2000 * 1_048_576);
     }
 

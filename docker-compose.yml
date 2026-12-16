@@ -87,9 +87,13 @@ services:
       LOCAL_API_SHARED_FILES: "true"
       COOKIES_FILE: /cookies/cookies.txt
       PLUGIN_DIR: /plugins
+    # Local Bot API stores downloaded private-link media as gid 101.
+    group_add:
+      - "101"
     volumes:
       - bot-data:/data
       - bot-tmp:/data/tmp
+      - bot-api-data:/var/lib/telegram-bot-api:ro
       # yt-dlp writes refreshed cookies back, so this stays read-write.
       - ./cookies:/cookies
       - ./plugins:/plugins:ro

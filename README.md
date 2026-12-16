@@ -214,6 +214,7 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `RATE_LIMIT_PER_USER` | `1` | How many of one user's links download at once |
 | `MAX_QUEUE_SIZE` | `1000` | Max size of the shared bot-wide queue |
 | `MAX_FILE_SIZE_MB` | API limit | Max size of one uploaded part in MB; larger video/audio is split into parts (capped by Telegram: 50 public / 2000 local) |
+| `API_LOCAL_FILES_DIR` | — | Host path of the local Bot API server's `/var/lib/telegram-bot-api` dir; required for private `t.me/c` links when the server runs in `--local` mode (Docker Compose mounts it at the same path automatically) |
 | `MAX_DURATION_MIN` | `180` | Longest media duration in minutes (0 — no limit) |
 | `MAX_HEIGHT` | `1080` | Max video height (`1440` for 2K; picker shows heights up to this) |
 | `MIN_FREE_DISK_MB` | `300` | Minimum free disk before a download may start |

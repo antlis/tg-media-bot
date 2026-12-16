@@ -2,7 +2,7 @@
 //! Files are streamed from disk, never buffered in memory.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +18,23 @@ use tokio_util::io::ReaderStream;
 use crate::config::Config;
 
 const SHORT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Prefix returned by `getFile` when the local Bot API server runs with `--local`.
+const LOCAL_API_DIR: &str = "/var/lib/telegram-bot-api";
+
+/// Map a local Bot API `getFile` path to a path this process can read.
+/// `--local` servers return absolute paths in their own filesystem; either the
+/// data dir is mounted at the same path, or `API_LOCAL_FILES_DIR` maps it.
+pub fn local_file_path(file_path: &str, files_dir: Option<&Path>) -> Option<PathBuf> {
+    if !Path::new(file_path).is_absolute() {
+        return None;
+    }
+    if let Some(dir) = files_dir {
+        if let Some(rest) = file_path.strip_prefix(LOCAL_API_DIR) {
+            return Some(dir.join(rest.trim_start_matches('/')));
+        }
+    }
+    Path::new(file_path).is_file().then(|| PathBuf::from(file_path))
+}
 
 /// A private Telegram post link (`t.me/c/<chat>/[<topic>/]<message>`).
 ///
@@ -393,8 +410,8 @@ impl Bot {
         self.call("forwardMessage", &body, Duration::from_secs(60)).await
     }
 
-    pub async fn get_file(&self, file_id: &str) -> Result<TgFile, TgError> {
-        self.call("getFile", &json!({ "file_id": file_id }), Duration::from_secs(60)).await
+    pub async fn get_file(&self, file_id: &str, timeout: Duration) -> Result<TgFile, TgError> {
+        self.call("getFile", &json!({ "file_id": file_id }), timeout).await
     }
 
     /// Stream a Bot API file (from `getFile`) to `dest`. Calls `on_progress`
@@ -699,5 +716,15 @@ mod tests {
         assert_eq!(parse_private_link("https://t.me/somechannel/123"), None);
         assert_eq!(parse_private_link("https://t.me/c/abc/123"), None);
         assert_eq!(parse_private_link("https://youtube.com/c/123/456"), None);
+    }
+
+    #[test]
+    fn maps_local_api_file_paths() {
+        assert_eq!(local_file_path("videos/file_0.mp4", Some(Path::new("/srv/data"))), None);
+        assert_eq!(
+            local_file_path("/var/lib/telegram-bot-api/123:abc/videos/file_0.mp4", Some(Path::new("/srv/data"))),
+            Some(PathBuf::from("/srv/data/123:abc/videos/file_0.mp4"))
+        );
+        assert_eq!(local_file_path("/var/lib/telegram-bot-api/x", None), None);
     }
 }

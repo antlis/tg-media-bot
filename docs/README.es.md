@@ -213,6 +213,7 @@ Los comentarios detallados de cada opción están en [.env.example](../.env.exam
 | `RATE_LIMIT_PER_USER` | `1` | Cuántos enlaces de un usuario se descargan a la vez |
 | `MAX_QUEUE_SIZE` | `1000` | Tamaño máximo de la cola común del bot |
 | `MAX_FILE_SIZE_MB` | límite del API | Tamaño máximo de cada parte en MB; el vídeo/audio más grande se divide en partes (límite de Telegram: 50 público / 2000 local) |
+| `API_LOCAL_FILES_DIR` | — | Ruta del host al directorio `/var/lib/telegram-bot-api` del servidor Bot API local; necesaria para enlaces privados `t.me/c` en modo `--local` (Docker Compose lo monta en la misma ruta) |
 | `MAX_DURATION_MIN` | `180` | Duración máxima de vídeo en minutos (0 — sin límite) |
 | `MAX_HEIGHT` | `1080` | Altura máxima de vídeo (`1440` para 2K) |
 | `MIN_FREE_DISK_MB` | `300` | Espacio libre mínimo antes de iniciar una descarga |
