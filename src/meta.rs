@@ -85,6 +85,7 @@ impl RateLimiter {
 pub struct ResolvedMeta {
     pub title: Option<String>,
     pub thumb_url: Option<String>,
+    pub duration_secs: Option<u64>,
 }
 
 /// Instant thumbnail extraction for well-known patterns (like YouTube IDs), requiring 0 network roundtrips.
@@ -145,7 +146,23 @@ impl TitleResolver {
         let host_lower = host.to_ascii_lowercase();
 
         let result = if host_lower.contains("youtube.com") || host_lower.contains("youtu.be") {
-            self.fetch_youtube_oembed(url).await
+            match self.fetch_youtube_oembed(url).await {
+                Ok(mut meta) => {
+                    if let Ok(og) = self.fetch_opengraph(url).await {
+                        if meta.duration_secs.is_none() {
+                            meta.duration_secs = og.duration_secs;
+                        }
+                        if meta.title.is_none() {
+                            meta.title = og.title;
+                        }
+                        if meta.thumb_url.is_none() {
+                            meta.thumb_url = og.thumb_url;
+                        }
+                    }
+                    Ok(meta)
+                }
+                Err(_) => self.fetch_opengraph(url).await,
+            }
         } else if host_lower.contains("tiktok.com") {
             self.fetch_tiktok_oembed(url).await
         } else if host_lower.contains("vimeo.com") {
@@ -203,7 +220,8 @@ impl TitleResolver {
         let body: serde_json::Value = resp.json().await.map_err(|e| ResolveError::Other(e.to_string()))?;
         let title = body.get("title").and_then(|v| v.as_str()).map(html_unescape);
         let thumb_url = body.get("thumbnail_url").and_then(|v| v.as_str()).map(|s| s.to_string());
-        Ok(ResolvedMeta { title, thumb_url })
+        let duration_secs = body.get("duration").and_then(|v| v.as_u64());
+        Ok(ResolvedMeta { title, thumb_url, duration_secs })
     }
 
     async fn fetch_tiktok_oembed(&self, url: &str) -> Result<ResolvedMeta, ResolveError> {
@@ -225,7 +243,8 @@ impl TitleResolver {
         let body: serde_json::Value = resp.json().await.map_err(|e| ResolveError::Other(e.to_string()))?;
         let title = body.get("title").and_then(|v| v.as_str()).map(html_unescape);
         let thumb_url = body.get("thumbnail_url").and_then(|v| v.as_str()).map(|s| s.to_string());
-        Ok(ResolvedMeta { title, thumb_url })
+        let duration_secs = body.get("duration").and_then(|v| v.as_u64());
+        Ok(ResolvedMeta { title, thumb_url, duration_secs })
     }
 
     async fn fetch_vimeo_oembed(&self, url: &str) -> Result<ResolvedMeta, ResolveError> {
@@ -247,7 +266,8 @@ impl TitleResolver {
         let body: serde_json::Value = resp.json().await.map_err(|e| ResolveError::Other(e.to_string()))?;
         let title = body.get("title").and_then(|v| v.as_str()).map(html_unescape);
         let thumb_url = body.get("thumbnail_url").and_then(|v| v.as_str()).map(|s| s.to_string());
-        Ok(ResolvedMeta { title, thumb_url })
+        let duration_secs = body.get("duration").and_then(|v| v.as_u64());
+        Ok(ResolvedMeta { title, thumb_url, duration_secs })
     }
 
     async fn fetch_opengraph(&self, url: &str) -> Result<ResolvedMeta, ResolveError> {
@@ -280,11 +300,49 @@ enum ResolveError {
     Other(String),
 }
 
-/// Simple, robust HTML parser to extract og:title, twitter:title, og:image, or <title>.
+/// Parse ISO 8601 duration (e.g. "PT1H23M45S") or raw seconds to seconds.
+pub fn parse_iso8601_duration(s: &str) -> Option<u64> {
+    let s = s.trim();
+    if let Ok(secs) = s.parse::<u64>() {
+        return Some(secs);
+    }
+    let s = s.strip_prefix("PT").or_else(|| s.strip_prefix("pt"))?;
+    let mut total = 0u64;
+    let mut num = 0u64;
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            num = num.saturating_mul(10).saturating_add(c as u64 - '0' as u64);
+        } else {
+            match c {
+                'H' | 'h' => {
+                    total = total.saturating_add(num.saturating_mul(3600));
+                    num = 0;
+                }
+                'M' | 'm' => {
+                    total = total.saturating_add(num.saturating_mul(60));
+                    num = 0;
+                }
+                'S' | 's' => {
+                    total = total.saturating_add(num);
+                    num = 0;
+                }
+                _ => {}
+            }
+        }
+    }
+    if total > 0 {
+        Some(total)
+    } else {
+        None
+    }
+}
+
+/// Simple, robust HTML parser to extract og:title, twitter:title, og:image, duration, or <title>.
 pub fn parse_html_meta(html: &str) -> ResolvedMeta {
     let lower = html.to_ascii_lowercase();
     let mut title = None;
     let mut thumb_url = None;
+    let mut duration_secs = None;
 
     // 1. Look through <meta ...> tags
     let mut cursor = 0;
@@ -315,6 +373,16 @@ pub fn parse_html_meta(html: &str) -> ResolvedMeta {
                 }
             }
         }
+
+        if duration_secs.is_none()
+            && (tag_lower.contains("duration")
+                || tag_lower.contains("og:video:duration")
+                || tag_lower.contains("video:duration"))
+        {
+            if let Some(content) = extract_attribute(tag, "content") {
+                duration_secs = parse_iso8601_duration(content);
+            }
+        }
     }
 
     // 2. Fallback to <title>...</title>
@@ -333,7 +401,29 @@ pub fn parse_html_meta(html: &str) -> ResolvedMeta {
         }
     }
 
-    ResolvedMeta { title, thumb_url }
+    // 3. Embedded page JSON (YouTube, Rutube, etc.)
+    if duration_secs.is_none() {
+        if let Some(pos) = html.find("\"approxDurationMs\":\"") {
+            let after = &html[pos + 20..];
+            if let Some(end) = after.find('"') {
+                if let Ok(ms) = after[..end].parse::<u64>() {
+                    duration_secs = Some(ms / 1000);
+                }
+            }
+        }
+    }
+    if duration_secs.is_none() {
+        if let Some(pos) = html.find("\"lengthSeconds\":\"") {
+            let after = &html[pos + 17..];
+            if let Some(end) = after.find('"') {
+                if let Ok(secs) = after[..end].parse::<u64>() {
+                    duration_secs = Some(secs);
+                }
+            }
+        }
+    }
+
+    ResolvedMeta { title, thumb_url, duration_secs }
 }
 
 #[allow(dead_code)]
@@ -435,5 +525,23 @@ mod tests {
             quick_thumb("https://youtu.be/dQw4w9WgXcQ"),
             Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg".to_string())
         );
+    }
+
+    #[test]
+    fn parses_iso8601_and_embedded_durations() {
+        assert_eq!(parse_iso8601_duration("PT1H23M45S"), Some(3600 + 23 * 60 + 45));
+        assert_eq!(parse_iso8601_duration("PT15M33S"), Some(15 * 60 + 33));
+        assert_eq!(parse_iso8601_duration("PT45S"), Some(45));
+        assert_eq!(parse_iso8601_duration("212"), Some(212));
+        assert_eq!(parse_iso8601_duration("garbage"), None);
+
+        let html = r#"<meta property="og:video:duration" content="PT4M13S">"#;
+        assert_eq!(parse_html_meta(html).duration_secs, Some(253));
+
+        let html = r#"<script>{"lengthSeconds":"95"}</script>"#;
+        assert_eq!(parse_html_meta(html).duration_secs, Some(95));
+
+        let html = r#"{"approxDurationMs":"61234"}"#;
+        assert_eq!(parse_html_meta(html).duration_secs, Some(61));
     }
 }

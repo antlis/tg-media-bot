@@ -58,6 +58,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud и ещ
     btn_ask: "❓ Спрашивать",
     btn_cancel: "✖ Отмена",
     btn_cancel_all: "✖ Отменить все",
+    btn_retry: "🔄 Повторить",
 
     invalid_url: "❌ Это не похоже на корректную ссылку.",
     private_url: "⛔ Ссылки на локальные и внутренние адреса запрещены.",

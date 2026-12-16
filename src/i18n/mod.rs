@@ -37,7 +37,7 @@ strings! {
     topic_groups_only, topic_lock_outside, topic_locked, topic_unlocked, topic_none, topic_status, topic_usage,
     // quality picker
     formats_usage, ask_quality, ask_quality_many, queued_n, picker_expired, not_yours,
-    btn_max, btn_audio, btn_ask, btn_cancel, btn_cancel_all,
+    btn_max, btn_audio, btn_ask, btn_cancel, btn_cancel_all, btn_retry,
     // queueing
     invalid_url, private_url, user_queue_full, queue_partial, queue_full, duplicate,
     // stages

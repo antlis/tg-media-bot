@@ -23,7 +23,37 @@ pub enum Quality {
 }
 
 impl Quality {
-    pub const HEIGHTS: [u32; 4] = [1080, 720, 480, 360];
+    pub const HEIGHTS: [u32; 5] = [1440, 1080, 720, 480, 360];
+
+    /// Rough video+audio bitrate in bytes per second, for hiding picker
+    /// choices that obviously won't fit. `ytdlp::plan` picks the real format.
+    pub fn estimated_bytes_per_second(height: u32) -> u64 {
+        match height {
+            h if h >= 2160 => 3_000_000,
+            h if h >= 1440 => 1_500_000,
+            h if h >= 1080 => 600_000,
+            h if h >= 720 => 275_000,
+            h if h >= 480 => 125_000,
+            _ => 65_000,
+        }
+    }
+
+    pub fn estimate_size_bytes(height: u32, duration_secs: u64) -> u64 {
+        duration_secs.saturating_mul(Self::estimated_bytes_per_second(height))
+    }
+
+    /// Heights up to `max_height` whose estimated size fits `max_bytes`.
+    /// Unknown duration (None/0) keeps every height up to `max_height`.
+    pub fn heights_for_duration(max_height: u32, duration_secs: Option<u64>, max_bytes: u64) -> Vec<u32> {
+        Self::HEIGHTS
+            .into_iter()
+            .filter(|&h| h <= max_height)
+            .filter(|&h| match duration_secs.filter(|&d| d > 0) {
+                Some(d) => Self::estimate_size_bytes(h, d) <= max_bytes,
+                None => true,
+            })
+            .collect()
+    }
 
     pub fn code(self) -> String {
         match self {
@@ -99,5 +129,22 @@ mod tests {
         assert_eq!(Quality::parse("ask"), None);
         assert_eq!(Quality::Height(480).cap(), Some(480));
         assert_eq!(Quality::Audio.kind(), Kind::Audio);
+    }
+
+    #[test]
+    fn heights_follow_duration_and_limit() {
+        let max_2gb = 2000 * 1024 * 1024;
+        let hs_10m = Quality::heights_for_duration(1440, Some(600), max_2gb);
+        assert!(hs_10m.contains(&1440) && hs_10m.contains(&1080));
+
+        let hs_30m = Quality::heights_for_duration(1440, Some(1800), max_2gb);
+        assert!(!hs_30m.contains(&1440) && hs_30m.contains(&1080));
+
+        let hs_3h = Quality::heights_for_duration(1440, Some(10800), max_2gb);
+        assert!(!hs_3h.contains(&1080) && hs_3h.contains(&480) && hs_3h.contains(&360));
+
+        assert_eq!(Quality::heights_for_duration(1440, None, max_2gb), Quality::HEIGHTS);
+        assert_eq!(Quality::heights_for_duration(720, Some(600), max_2gb), vec![720, 480, 360]);
+        assert_eq!(Quality::heights_for_duration(1440, Some(600), 1), Vec::<u32>::new());
     }
 }

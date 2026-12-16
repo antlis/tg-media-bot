@@ -211,15 +211,13 @@ pub fn cancel_markup(t: &Strings, id: &str) -> Value {
     json!({ "inline_keyboard": [[{ "text": t.btn_cancel, "callback_data": format!("c:{id}") }]] })
 }
 
-pub fn lower_quality_keyboard(t: &Strings, token: &str, current: Quality) -> Option<Value> {
-    let lower_heights: Vec<u32> = match current {
-        Quality::Max => vec![720, 480, 360],
-        Quality::Height(h) => Quality::HEIGHTS.into_iter().filter(|&cand| cand < h).collect(),
-        Quality::Audio => vec![],
-    };
+pub fn lower_quality_keyboard(t: &Strings, token: &str, current: Quality, max_height: u32) -> Option<Value> {
+    let ceiling = current.cap().unwrap_or(max_height);
+    let lower_heights = Quality::HEIGHTS
+        .into_iter()
+        .filter(|&height| current.kind() == Kind::Video && height < ceiling && height <= max_height);
 
     let mut buttons: Vec<Value> = lower_heights
-        .into_iter()
         .map(|h| {
             let q = Quality::Height(h);
             json!({ "text": q.label(t), "callback_data": format!("q:{token}:{}", q.code()) })
@@ -239,6 +237,24 @@ pub fn lower_quality_keyboard(t: &Strings, token: &str, current: Quality) -> Opt
 
     let rows: Vec<Value> = buttons.chunks(2).map(|c| Value::Array(c.to_vec())).collect();
     Some(json!({ "inline_keyboard": rows }))
+}
+
+fn retry_keyboard(t: &Strings, token: &str, quality: Quality) -> Value {
+    json!({
+        "inline_keyboard": [[{
+            "text": t.btn_retry,
+            "callback_data": format!("q:{token}:{}", quality.code())
+        }]]
+    })
+}
+
+fn is_transient(err: &JobError) -> bool {
+    match err {
+        JobError::Dl(DlError::DownloadTimeout | DlError::ProbeTimeout) => true,
+        JobError::Dl(DlError::Failed(raw)) => matches!(ytdlp::classify(raw), Some(Hint::Network | Hint::RateLimited)),
+        JobError::Upload { err, .. } => matches!(err, TgError::Net(_)) || matches!(err.code(), Some(429 | 500..=599)),
+        _ => false,
+    }
 }
 
 fn build_caption(title: &str, url: &str) -> String {
@@ -1308,7 +1324,10 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
 
             let markup = if is_size_error {
                 let token = app.stash_urls(job.user_id, vec![job.url.clone()], job.user_msg_id);
-                lower_quality_keyboard(job.lang.t(), &token, job.quality)
+                lower_quality_keyboard(job.lang.t(), &token, job.quality, app.cfg.max_height)
+            } else if is_transient(&err) {
+                let token = app.stash_urls(job.user_id, vec![job.url.clone()], job.user_msg_id);
+                Some(retry_keyboard(job.lang.t(), &token, job.quality))
             } else {
                 None
             };
@@ -1415,5 +1434,29 @@ mod tests {
         let j2 = job("https://example.com/v", Quality::Max);
         let text2 = render_status(&j2);
         assert!(text2.contains("<a href=\"https://example.com/v\">"));
+    }
+
+    #[test]
+    fn retry_offered_for_transient_failures_only() {
+        let t = Lang::En.t();
+        let rb = retry_keyboard(t, "tok", Quality::Height(720));
+        assert_eq!(rb["inline_keyboard"][0][0]["callback_data"], "q:tok:720");
+        assert_eq!(rb["inline_keyboard"][0][0]["text"], t.btn_retry);
+
+        assert!(is_transient(&JobError::Dl(DlError::DownloadTimeout)));
+        assert!(is_transient(&JobError::Dl(DlError::ProbeTimeout)));
+        assert!(is_transient(&JobError::Dl(DlError::Failed("HTTP Error 429".into()))));
+        assert!(is_transient(&JobError::Dl(DlError::Failed("connection refused".into()))));
+        assert!(is_transient(&JobError::Upload {
+            size: 1,
+            err: TgError::Api { code: 502, desc: "bad gateway".into(), retry_after: None }
+        }));
+        assert!(is_transient(&JobError::Upload { size: 1, err: TgError::Net("reset".into()) }));
+        assert!(!is_transient(&JobError::Dl(DlError::Failed("Private video".into()))));
+        assert!(!is_transient(&JobError::Dl(DlError::Rejected(Reject::TooLarge { bytes: 1 }))));
+        assert!(!is_transient(&JobError::Upload {
+            size: 1,
+            err: TgError::Api { code: 400, desc: "bad request".into(), retry_after: None }
+        }));
     }
 }

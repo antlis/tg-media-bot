@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::app::{stage_label, App, Cancel, Refusal, Request};
+use crate::cachekey;
 use crate::i18n::{fill, Lang, Strings, LANG_PROMPT};
 use crate::sys;
 use crate::telegram::{CallbackQuery, Message, Update, User};
@@ -39,23 +40,38 @@ fn lang_keyboard() -> Value {
 }
 
 /// Buttons for every quality choice; `data` builds the callback payload.
-fn quality_rows(t: &Strings, max_height: u32, data: impl Fn(&str) -> String) -> Vec<Vec<Value>> {
+/// With a known duration, heights estimated not to fit `max_bytes` are hidden.
+fn quality_rows(
+    t: &Strings,
+    max_height: u32,
+    duration_secs: Option<u64>,
+    max_bytes: u64,
+    data: impl Fn(&str) -> String,
+) -> Vec<Vec<Value>> {
     let button = |q: Quality| json!({ "text": q.label(t), "callback_data": data(&q.code()) });
+    let heights = Quality::heights_for_duration(max_height, duration_secs, max_bytes);
     let mut rows = vec![vec![button(Quality::Max), button(Quality::Audio)]];
-    let heights: Vec<Value> =
-        Quality::HEIGHTS.into_iter().filter(|h| *h <= max_height).map(|h| button(Quality::Height(h))).collect();
-    for chunk in heights.chunks(2) {
+    let height_buttons: Vec<Value> = heights.into_iter().map(|h| button(Quality::Height(h))).collect();
+    for chunk in height_buttons.chunks(2) {
         rows.push(chunk.to_vec());
     }
     rows
 }
 
-fn picker_keyboard(t: &Strings, token: &str, max_height: u32) -> Value {
-    json!({ "inline_keyboard": quality_rows(t, max_height, |code| format!("q:{token}:{code}")) })
+fn picker_keyboard(t: &Strings, token: &str, max_height: u32, duration_secs: Option<u64>, max_bytes: u64) -> Value {
+    json!({
+        "inline_keyboard": quality_rows(
+            t,
+            max_height,
+            duration_secs,
+            max_bytes,
+            |code| format!("q:{token}:{code}")
+        )
+    })
 }
 
 fn default_keyboard(t: &Strings, max_height: u32) -> Value {
-    let mut rows = quality_rows(t, max_height, |code| format!("d:{code}"));
+    let mut rows = quality_rows(t, max_height, None, u64::MAX, |code| format!("d:{code}"));
     rows.push(vec![json!({ "text": t.btn_ask, "callback_data": "d:ask" })]);
     json!({ "inline_keyboard": rows })
 }
@@ -200,13 +216,58 @@ struct Ctx {
 /// Ask which quality to use for `urls` (one question for the whole message).
 async fn ask_quality(app: &Arc<App>, ctx: &Ctx, urls: Vec<String>, user_msg_id: Option<i64>) {
     let t = ctx.lang.t();
+    let mut duration_secs = None;
+    let mut title_opt = None;
+
+    if urls.len() == 1 {
+        let url = &urls[0];
+        let vkey = cachekey::video_key(url);
+        let mut keys: Vec<String> =
+            Quality::HEIGHTS.iter().map(|&h| cachekey::request_key(&vkey, Quality::Height(h))).collect();
+        keys.push(cachekey::request_key(&vkey, Quality::Max));
+        keys.push(cachekey::request_key(&vkey, Quality::Audio));
+        if let Some(entry) = app.store.cache_find(&keys) {
+            if entry.duration > 0 {
+                duration_secs = Some(entry.duration as u64);
+            }
+            if !entry.title.trim().is_empty() {
+                title_opt = Some(entry.title);
+            }
+        }
+        if duration_secs.is_none() || title_opt.is_none() {
+            let meta = app.meta.resolve_meta(url).await;
+            if duration_secs.is_none() {
+                duration_secs = meta.duration_secs;
+            }
+            if title_opt.is_none() {
+                title_opt = meta.title.clone();
+            }
+            if let Some(title) = meta.title.as_deref() {
+                app.store.meta_put(&vkey, title, meta.thumb_url.as_deref());
+            }
+        }
+    }
+
     let text = if urls.len() == 1 {
-        t.ask_quality.to_string()
+        match (title_opt.as_deref(), duration_secs) {
+            (Some(title), Some(dur)) => format!(
+                "🎚 <b>{}</b>\n⏱ <b>{}</b>\n\n{}",
+                util::html_escape(util::truncate_chars(title, 100)),
+                util::fmt_duration(dur),
+                t.ask_quality
+            ),
+            (Some(title), None) => {
+                format!("🎚 <b>{}</b>\n\n{}", util::html_escape(util::truncate_chars(title, 100)), t.ask_quality)
+            }
+            (None, Some(dur)) => format!("⏱ <b>{}</b>\n\n{}", util::fmt_duration(dur), t.ask_quality),
+            (None, None) => t.ask_quality.to_string(),
+        }
     } else {
         fill(t.ask_quality_many, &[("n", &urls.len().to_string())])
     };
     let token = app.stash_urls(ctx.user, urls, user_msg_id);
-    app.say(ctx.chat, ctx.thread, &text, Some(picker_keyboard(t, &token, app.cfg.max_height))).await;
+    let kb = picker_keyboard(t, &token, app.cfg.max_height, duration_secs, app.cfg.max_file_bytes);
+    app.say(ctx.chat, ctx.thread, &text, Some(kb)).await;
 }
 
 /// Queue `urls` with `quality` and report the result. `picker` is the
@@ -578,10 +639,13 @@ async fn run_command(app: &Arc<App>, msg: &Message, ctx: &Ctx, cmd: &str, args: 
                 app.say(chat, thread, "Usage: /broadcast &lt;message&gt;", None).await;
                 return;
             }
-            let chats = app.store.known_chats();
+            let mut targets: std::collections::HashSet<i64> = app.store.known_chats().into_iter().collect();
+            targets.extend(app.cfg.allowed_users.iter().copied());
+            targets.insert(chat);
+            targets.insert(ctx.user);
             let mut sent = 0usize;
             let mut failed = 0usize;
-            for target_chat in chats {
+            for target_chat in targets {
                 match app.bot.send_message(target_chat, None, args, None, None).await {
                     Ok(_) => sent += 1,
                     Err(_) => failed += 1,
@@ -729,21 +793,35 @@ mod tests {
 
     #[test]
     fn keyboards_fit_callback_limits() {
-        for kb in
-            [lang_keyboard(), picker_keyboard(Lang::Uk.t(), "ffffffabc", 1080), default_keyboard(Lang::Es.t(), 1080)]
-        {
+        for kb in [
+            lang_keyboard(),
+            picker_keyboard(Lang::Uk.t(), "ffffffabc", 1080, None, u64::MAX),
+            default_keyboard(Lang::Es.t(), 1080),
+        ] {
             for row in kb["inline_keyboard"].as_array().unwrap() {
                 for b in row.as_array().unwrap() {
                     assert!(b["callback_data"].as_str().unwrap().len() <= 64);
                 }
             }
         }
-        let all = picker_keyboard(Lang::En.t(), "t", 480).to_string();
+        let all = picker_keyboard(Lang::En.t(), "t", 480, None, u64::MAX).to_string();
         assert!(all.contains("q:t:480") && all.contains("q:t:360") && all.contains("q:t:audio"));
         assert!(all.contains("q:t:max") && !all.contains("q:t:720"));
         assert!(default_keyboard(Lang::En.t(), 1080).to_string().contains("d:ask"));
         assert_eq!(command_list(Lang::Ru.t()).len(), 9);
-        let lq = crate::app::lower_quality_keyboard(Lang::En.t(), "tok", Quality::Height(1080)).unwrap();
+
+        // 2K is offered only with MAX_HEIGHT=1440.
+        assert!(!picker_keyboard(Lang::En.t(), "t", 1080, None, u64::MAX).to_string().contains("q:t:1440"));
+        assert!(picker_keyboard(Lang::En.t(), "t", 1440, None, u64::MAX).to_string().contains("q:t:1440"));
+
+        // Long videos hide heights whose estimated size exceeds 2 GB.
+        let limit_2gb = 2000 * 1024 * 1024;
+        let short = picker_keyboard(Lang::En.t(), "t", 1440, Some(600), limit_2gb).to_string();
+        assert!(short.contains("q:t:1440") && short.contains("q:t:1080"));
+        let long = picker_keyboard(Lang::En.t(), "t", 1440, Some(10_800), limit_2gb).to_string();
+        assert!(!long.contains("q:t:1080") && long.contains("q:t:480") && long.contains("q:t:360"));
+
+        let lq = crate::app::lower_quality_keyboard(Lang::En.t(), "tok", Quality::Height(1080), 1080).unwrap();
         let lq_str = lq.to_string();
         assert!(
             lq_str.contains("q:tok:720")
@@ -751,7 +829,8 @@ mod tests {
                 && lq_str.contains("q:tok:360")
                 && lq_str.contains("q:tok:audio")
         );
-        assert!(crate::app::lower_quality_keyboard(Lang::En.t(), "tok", Quality::Audio).is_none());
+        assert!(lq.to_string().find("q:tok:1440").is_none());
+        assert!(crate::app::lower_quality_keyboard(Lang::En.t(), "tok", Quality::Audio, 1080).is_none());
     }
 
     #[tokio::test]

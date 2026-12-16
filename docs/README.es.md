@@ -213,7 +213,7 @@ Los comentarios detallados de cada opción están en [.env.example](../.env.exam
 | `MAX_QUEUE_SIZE` | `1000` | Tamaño máximo de la cola común del bot |
 | `MAX_FILE_SIZE_MB` | límite del API | Tamaño máximo de archivo (la calidad se ajusta al límite) |
 | `MAX_DURATION_MIN` | `180` | Duración máxima de vídeo en minutos (0 — sin límite) |
-| `MAX_HEIGHT` | `1080` | Altura máxima de vídeo (1080p, 720p, …) |
+| `MAX_HEIGHT` | `1080` | Altura máxima de vídeo (`1440` para 2K) |
 | `MIN_FREE_DISK_MB` | `300` | Espacio libre mínimo antes de iniciar una descarga |
 | `CHILD_NICE` | `10` | Prioridad de los procesos `yt-dlp`/`ffmpeg` (0 — normal, 19 — mínima) |
 | `BLOCK_PRIVATE_URLS` | `true` | Bloquear enlaces a redes privadas y `localhost` |

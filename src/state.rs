@@ -375,7 +375,12 @@ impl Store {
     }
 
     pub fn known_chats(&self) -> Vec<i64> {
-        self.with(|d| d.chats.keys().copied().collect())
+        self.with(|d| {
+            let mut ids: Vec<i64> = d.chats.keys().chain(d.quality.keys()).copied().collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        })
     }
 
     /// Write to disk if anything changed since the last flush.
@@ -547,6 +552,9 @@ mod tests {
         assert!(store.is_active(-1001) && store.is_active(-1002));
         assert!(store.minimal(-1002) && !store.minimal(-1001));
         assert_eq!(store.topic(-1001), Some(42));
+        store.set_default_quality(77, Some(Quality::Audio));
+        let known = store.known_chats();
+        assert!(known.contains(&-1001) && known.contains(&77));
         // Imported by video id: any spelling of the link hits.
         let yt = cachekey::video_key("https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=x");
         assert_eq!(store.cache_find(&[cachekey::request_key(&yt, Quality::Max)]).unwrap().file_id, "X");

@@ -58,6 +58,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud and 100
     btn_ask: "❓ Ask every time",
     btn_cancel: "✖ Cancel",
     btn_cancel_all: "✖ Cancel all",
+    btn_retry: "🔄 Retry",
 
     invalid_url: "❌ That doesn't look like a valid link.",
     private_url: "⛔ Links to local or private addresses are not allowed.",
