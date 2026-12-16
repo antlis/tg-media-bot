@@ -11,7 +11,7 @@
 
 A fast, lightweight and reliable self-hosted Telegram bot written in **Rust** that downloads video and audio from social networks and video hosting sites and sends it straight back into the chat.
 
-The bot is built for maximum performance and minimal resource use: it idles at around **4.5 MB RAM**, strictly supervises child processes, protects the server from overload and OOM, and supports sending files up to **2 GB**.
+The bot is built for maximum performance and minimal resource use: it idles at around **4.5 MB RAM**, strictly supervises child processes, protects the server from overload and OOM, and supports sending files up to **2 GB per message** — larger media is split into parts automatically.
 
 ---
 
@@ -75,10 +75,10 @@ Any server running Linux (Ubuntu / Debian) is fine.
    Minimum required settings:
    - `BOT_TOKEN` — bot token from [@BotFather](https://t.me/BotFather).
    - `ALLOWED_USERS` — your Telegram ID(s), comma-separated (find yours via [@userinfobot](https://t.me/userinfobot)), so only you or your friends can use the bot. Leave empty to open access to everyone.
-   - `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` — from [my.telegram.org/apps](https://my.telegram.org/apps). Needed for uploads up to **2 GB** via the local Bot API server.
+   - `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` — from [my.telegram.org/apps](https://my.telegram.org/apps). Needed for uploads up to **2 GB per message** via the local Bot API server (larger media is split into parts).
 
-   > 💡 **Simplified run without API ID/Hash (50 MB file limit):**
-   > If you don't need files larger than 50 MB, remove the `telegram-bot-api` service and the `API_SERVER_URL` / `LOCAL_API_SHARED_FILES` lines from `docker-compose.yml`. Only `BOT_TOKEN` and `ALLOWED_USERS` are required then.
+   > 💡 **Simplified run without API ID/Hash (50 MB per-message limit):**
+   > If you don't need 2 GB messages, remove the `telegram-bot-api` service and the `API_SERVER_URL` / `LOCAL_API_SHARED_FILES` lines from `docker-compose.yml`. Only `BOT_TOKEN` and `ALLOWED_USERS` are required then; larger media is still split into 50 MB parts.
 
 5. **Start the bot:**
    ```bash

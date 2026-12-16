@@ -11,7 +11,7 @@
 
 Un bot de Telegram autohospedado, rápido y ligero, escrito en **Rust**, que descarga vídeo y audio de redes sociales y plataformas de vídeo y los envía directamente al chat.
 
-El bot está diseñado para el máximo rendimiento y el mínimo consumo de recursos: consume unos **4,5 MB de RAM** en reposo, supervisa estrictamente los procesos hijos, protege el servidor de sobrecargas y OOM, y permite enviar archivos de hasta **2 GB**.
+El bot está diseñado para el máximo rendimiento y el mínimo consumo de recursos: consume unos **4,5 MB de RAM** en reposo, supervisa estrictamente los procesos hijos, protege el servidor de sobrecargas y OOM, y permite enviar archivos de hasta **2 GB por mensaje** — los archivos más grandes se dividen en partes automáticamente.
 
 ---
 
@@ -75,10 +75,10 @@ Sirve cualquier servidor con Linux (Ubuntu / Debian).
    Ajustes mínimos necesarios:
    - `BOT_TOKEN` — token del bot de [@BotFather](https://t.me/BotFather).
    - `ALLOWED_USERS` — tus IDs de Telegram, separados por comas (consíguelos con [@userinfobot](https://t.me/userinfobot)), para que solo tú o tus amigos usen el bot. Déjalo vacío para abrir el acceso a todos.
-   - `TELEGRAM_API_ID` y `TELEGRAM_API_HASH` — de [my.telegram.org/apps](https://my.telegram.org/apps). Necesarios para enviar archivos de hasta **2 GB** vía el Bot API local.
+   - `TELEGRAM_API_ID` y `TELEGRAM_API_HASH` — de [my.telegram.org/apps](https://my.telegram.org/apps). Necesarios para enviar archivos de hasta **2 GB por mensaje** vía el Bot API local (los medios más grandes se dividen en partes).
 
-   > 💡 **Arranque simplificado sin API ID/Hash (límite de 50 MB):**
-   > Si no necesitas archivos mayores de 50 MB, elimina del `docker-compose.yml` el servicio `telegram-bot-api` y las líneas `API_SERVER_URL` / `LOCAL_API_SHARED_FILES`. Entonces bastan `BOT_TOKEN` y `ALLOWED_USERS`.
+   > 💡 **Arranque simplificado sin API ID/Hash (límite de 50 MB por mensaje):**
+   > Si te bastan mensajes de 50 MB, elimina del `docker-compose.yml` el servicio `telegram-bot-api` y las líneas `API_SERVER_URL` / `LOCAL_API_SHARED_FILES`. Entonces bastan `BOT_TOKEN` y `ALLOWED_USERS`; los medios más grandes se dividirán igualmente en partes de 50 MB.
 
 5. **Inicia el bot:**
    ```bash

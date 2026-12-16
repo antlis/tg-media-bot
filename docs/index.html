@@ -734,7 +734,7 @@
       </div>
       <div class="item">
         <span class="label">Upload limit</span>
-        <span class="value">Up to 2 GB via bundled local Bot API server — idles at ~4.5 MB RAM</span>
+        <span class="value">Up to 2 GB per message — larger media split into parts — idles at ~4.5 MB RAM</span>
       </div>
       <div class="item">
         <span class="label">Stack</span>
@@ -756,8 +756,8 @@
       </div>
       <div class="card">
         <span class="ico">📦</span>
-        <h3>Uploads up to 2 GB</h3>
-        <p>Bundled local Telegram Bot API server lifts the 50 MB cap to 2 GB. One <code>docker compose up</code>.</p>
+        <h3>Uploads up to 2 GB per message</h3>
+        <p>Bundled local Telegram Bot API server lifts the 50 MB cap to 2 GB per message; larger videos and audio are split into parts automatically. One <code>docker compose up</code>.</p>
       </div>
       <div class="card">
         <span class="ico">🎵</span>
@@ -796,7 +796,7 @@
     <div class="section-header">
       <h2>Quick start</h2>
     </div>
-    <p class="lead">Docker Compose brings up the bot <em>and</em> the local Bot API server for 2 GB uploads.</p>
+    <p class="lead">Docker Compose brings up the bot <em>and</em> the local Bot API server for uploads up to 2 GB per message; larger media is split into parts.</p>
     <div class="steps">
       <div class="step">
         <div class="n"></div>
