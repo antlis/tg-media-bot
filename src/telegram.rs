@@ -346,7 +346,7 @@ impl Bot {
         } else {
             Err(TgError::Api {
                 code: env.error_code.unwrap_or(0),
-                desc: env.description.unwrap_or_default(),
+                desc: crate::util::redact_paths(&env.description.unwrap_or_default()),
                 retry_after: env.parameters.and_then(|p| p.retry_after),
             })
         }
@@ -686,7 +686,7 @@ fn file_uri(path: &Path) -> String {
 }
 
 async fn file_part(path: &Path, name: &str, sent: Option<Arc<AtomicU64>>) -> Result<(Part, u64), TgError> {
-    let io = |e: std::io::Error| TgError::Net(format!("{}: {e}", path.display()));
+    let io = |e: std::io::Error| TgError::Net(format!("{name}: {e}"));
     let file = tokio::fs::File::open(path).await.map_err(io)?;
     let len = file.metadata().await.map_err(io)?.len();
     let stream = ReaderStream::with_capacity(file, 512 * 1024).inspect_ok(move |chunk| {

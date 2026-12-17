@@ -2,6 +2,68 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
+/// Replace absolute filesystem paths in an error message with `<path>`.
+/// http(s) URLs are kept intact so user-facing diagnostics stay useful.
+pub fn redact_paths(s: &str) -> String {
+    fn boundary(c: char) -> bool {
+        c.is_whitespace() || matches!(c, '"' | '\'' | '(' | '[' | '{' | '=' | ',' | ';')
+    }
+    fn path_end(s: &str, quote: Option<char>) -> usize {
+        if let Some(q) = quote {
+            return s.find(q).unwrap_or(s.len());
+        }
+        for (i, c) in s.char_indices() {
+            if c.is_whitespace()
+                || matches!(c, '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';')
+                || (c == ':' && s[i + c.len_utf8()..].chars().next().is_none_or(char::is_whitespace))
+            {
+                return i;
+            }
+        }
+        s.len()
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while !rest.is_empty() {
+        if rest.starts_with("http://") || rest.starts_with("https://") {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            out.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("file://") {
+            let quote = out.chars().last().filter(|c| matches!(c, '"' | '\''));
+            out.push_str("file://");
+            rest = after;
+            if rest.starts_with('/') {
+                let end = path_end(rest, quote);
+                if end > 1 {
+                    out.push_str("<path>");
+                    rest = &rest[end..];
+                    continue;
+                }
+            }
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        if ch == '/' {
+            let prev = out.chars().last();
+            if prev.is_none() || prev.is_some_and(boundary) {
+                let quote = prev.filter(|c| matches!(c, '"' | '\''));
+                let end = path_end(rest, quote);
+                if end > 1 {
+                    out.push_str("<path>");
+                    rest = &rest[end..];
+                    continue;
+                }
+            }
+        }
+        out.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
+}
+
 pub fn html_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for c in s.chars() {
@@ -353,5 +415,19 @@ mod tests {
         assert!(!url_allowed("https://example.com/watch?v=1", &allowed));
         assert!(!url_allowed("https://notyoutube.com/x", &allowed));
         assert!(url_allowed("https://anything.example", &[])); // empty = allow all
+    }
+    #[test]
+    fn redacts_server_paths() {
+        assert_eq!(
+            redact_paths("file \"/home/lad/telegram-bot-api-data/bot-tmp/job-1/Black Cat.mp4\" can't be opened"),
+            "file \"<path>\" can't be opened"
+        );
+        assert_eq!(
+            redact_paths("could not read /var/lib/telegram-bot-api/123:abc/videos/file_0.mp4: No such file"),
+            "could not read <path>: No such file"
+        );
+        assert_eq!(redact_paths("open file:///home/lad/foo.mp4 failed"), "open file://<path> failed");
+        assert_eq!(redact_paths("see https://example.com/a/b?x=/home/u"), "see https://example.com/a/b?x=/home/u");
+        assert_eq!(redact_paths("see /"), "see /");
     }
 }

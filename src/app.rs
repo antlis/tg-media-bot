@@ -361,10 +361,13 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
                 &[("dur", &util::fmt_duration(*secs)), ("max", &util::fmt_duration(cfg.max_duration))],
             ),
         },
-        JobError::Dl(DlError::Failed(raw)) => match ytdlp::classify(raw) {
-            Some(hint) => hint_text(t, hint).to_string(),
-            None => format!("<code>{}</code>", html_escape(util::truncate_chars(raw, 300))),
-        },
+        JobError::Dl(DlError::Failed(raw)) => {
+            let raw = util::redact_paths(raw);
+            match ytdlp::classify(&raw) {
+                Some(hint) => hint_text(t, hint).to_string(),
+                None => format!("<code>{}</code>", html_escape(util::truncate_chars(&raw, 300))),
+            }
+        }
         JobError::Dl(DlError::DownloadTimeout) => {
             fill(t.e_timeout, &[("min", &(cfg.download_timeout / 60).to_string())])
         }
@@ -375,10 +378,11 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
             fill(t.e_upload_big, &[("size", &util::fmt_size(*size)), ("max", &util::fmt_size(cfg.max_file_bytes))])
         }
         JobError::Upload { size, err: up_err } => {
-            let desc = match up_err {
+            let raw = match up_err {
                 crate::telegram::TgError::Api { desc, .. } => desc.as_str(),
                 crate::telegram::TgError::Net(s) => s.as_str(),
             };
+            let desc = util::redact_paths(raw);
             let low = desc.to_lowercase();
             if low.contains("too large") || low.contains("too big") || low.contains("entity too large") {
                 fill(t.e_upload, &[("size", &util::fmt_size(*size))])
@@ -386,7 +390,7 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
                 title = t.warn_upload_title;
                 fill(
                     t.e_upload_net,
-                    &[("size", &util::fmt_size(*size)), ("err", &html_escape(util::truncate_chars(desc, 160)))],
+                    &[("size", &util::fmt_size(*size)), ("err", &html_escape(util::truncate_chars(&desc, 160)))],
                 )
             }
         }
@@ -1094,7 +1098,15 @@ impl App {
                 build_caption(&ready.title, &job.url)
             }
         });
-        let source = if self.cfg.local_api_files { Source::LocalUri(&ready.path) } else { Source::Upload(&ready.path) };
+        let source = if self.cfg.local_api_files {
+            local_api_readable(&ready.path).await;
+            if let Some(thumb) = &ready.thumb {
+                local_api_readable(thumb).await;
+            }
+            Source::LocalUri(&ready.path)
+        } else {
+            Source::Upload(&ready.path)
+        };
         let mut media = Media {
             kind: ready.kind,
             chat_id: job.chat_id,
@@ -1473,6 +1485,19 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
     }
 }
 
+/// The local Bot API server runs as another user and reads `file://` paths
+/// from the shared temp dir, so upload files must be readable by that user.
+#[cfg(unix)]
+async fn local_api_readable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Err(e) = tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).await {
+        log::warn!("could not make local Bot API upload file readable: {e}");
+    }
+}
+
+#[cfg(not(unix))]
+async fn local_api_readable(_path: &Path) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1508,6 +1533,32 @@ mod tests {
         assert!(text.contains(&ru.e_timeout.replace("{min}", "30")));
         let text = error_text(ru, &cfg, &JobError::Dl(DlError::ProbeTimeout), url);
         assert!(text.contains(ru.e_probe_timeout));
+        let text = error_text(
+            Lang::En.t(),
+            &cfg,
+            &JobError::Upload {
+                size: 1024,
+                err: TgError::Api {
+                    code: 400,
+                    desc: "Bad Request: file \"/home/lad/secret/Black Cat.mp4\" can't be opened for reading".into(),
+                    retry_after: None,
+                },
+            },
+            url,
+        );
+        assert!(text.contains("&lt;path&gt;") && !text.contains("/home/lad") && !text.contains("Black Cat"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn local_api_upload_files_are_world_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("tg-media-bot-perm-{}.mp4", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        local_api_readable(&path).await;
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o644);
+        let _ = std::fs::remove_file(&path);
     }
 
     fn job(url: &str, quality: Quality) -> Job {
