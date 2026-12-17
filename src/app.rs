@@ -1225,10 +1225,19 @@ impl App {
                 .acquire()
                 .await
                 .map_err(|_| JobError::Dl(DlError::Internal("shutting down".into())))?;
-            let msg = self.upload(job, part).await.map_err(|err| JobError::Upload { size: part.size, err })?;
+            let msg = match self.upload(job, part).await {
+                Ok(msg) => Some(msg),
+                // Local Bot API can close the HTTP response after Telegram already
+                // accepted the file. Do not duplicate the part; continue the rest.
+                Err(err) if upload_response_lost(&err) => {
+                    log::warn!("job {} upload response lost; assuming part delivered and continuing", job.id);
+                    None
+                }
+                Err(err) => return Err(JobError::Upload { size: part.size, err }),
+            };
             if multi {
                 let _ = tokio::fs::remove_file(&part.path).await;
-            } else if let Some(entry) = cache_entry(&msg, part) {
+            } else if let Some(entry) = msg.as_ref().and_then(|m| cache_entry(m, part)) {
                 cache = Some(entry);
             }
         }
@@ -1426,24 +1435,6 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
                 JobError::Dl(e) => log::info!("job {} failed: {e:?}", job.id),
                 JobError::NoSpace | JobError::TooBigToSend(_) => log::warn!("job {} refused", job.id),
             }
-            // Local Bot API can close the HTTP response after Telegram already accepted
-            // the file. Retrying would duplicate; showing "failed" confuses users.
-            let ambiguous_upload = matches!(&err, JobError::Upload { err: crate::telegram::TgError::Net(s), .. } if {
-                let low = s.to_lowercase();
-                low.contains("connection closed before message completed")
-                    || low.contains("connection reset")
-                    || low.contains("broken pipe")
-                    || low.contains("error decoding response body")
-            });
-            if ambiguous_upload {
-                log::warn!("job {} upload response lost; file may already be in chat, suppressing user error", job.id);
-                let to_delete = app.status_msg(&job.id).or(status_msg);
-                if let Some(msg) = to_delete {
-                    let _ = app.bot.delete_message(job.chat_id, msg).await;
-                }
-                return;
-            }
-
             let is_size_error = matches!(&err, JobError::TooBigToSend(_))
                 || match &err {
                     JobError::Dl(DlError::Failed(raw)) => {
@@ -1483,6 +1474,15 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
             app.deliver(&job, None, &text, markup, reply_to).await;
         }
     }
+}
+
+fn upload_response_lost(err: &TgError) -> bool {
+    let TgError::Net(s) = err else { return false };
+    let low = s.to_lowercase();
+    low.contains("connection closed before message completed")
+        || low.contains("connection reset")
+        || low.contains("broken pipe")
+        || low.contains("error decoding response body")
 }
 
 /// The local Bot API server runs as another user and reads `file://` paths
@@ -1637,6 +1637,24 @@ mod tests {
         assert!(!is_transient(&JobError::Upload {
             size: 1,
             err: TgError::Api { code: 400, desc: "bad request".into(), retry_after: None }
+        }));
+    }
+
+    #[test]
+    fn lost_upload_response_is_detected() {
+        for s in [
+            "error sending request: client error (SendRequest): connection closed before message completed",
+            "connection reset by peer",
+            "broken pipe",
+            "error decoding response body",
+        ] {
+            assert!(upload_response_lost(&TgError::Net(s.into())), "{s}");
+        }
+        assert!(!upload_response_lost(&TgError::Net("timed out".into())));
+        assert!(!upload_response_lost(&TgError::Api {
+            code: 400,
+            desc: "connection closed before message completed".into(),
+            retry_after: None,
         }));
     }
 }
