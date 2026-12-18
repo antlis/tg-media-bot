@@ -1,0 +1,42 @@
+name: OpenCode review
+
+# Advisory review comment on PRs using OpenCode Go. Needs the secret OPENCODE_API_KEY; set the
+# repository variable OPENCODE_MODEL to override the model. Without the key, or if OpenCode
+# errors, the job still succeeds, so the review never blocks a PR.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    timeout-minutes: 15
+    env:
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+    steps:
+      - name: Not configured
+        if: env.OPENCODE_API_KEY == ''
+        run: echo "::notice::OPENCODE_API_KEY is not set, so this PR was not reviewed"
+
+      - uses: actions/checkout@v4
+        if: env.OPENCODE_API_KEY != ''
+
+      - name: Review pull request
+        if: env.OPENCODE_API_KEY != ''
+        continue-on-error: true
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm install --global @opencode/cli@2
+          gh pr diff "${{ github.event.pull_request.number }}" > pr.diff
+          opencode run --standalone --model "${{ vars.OPENCODE_MODEL || 'opencode-go/kimi-k3' }}" \
+            --agent plan --file pr.diff \
+            "Review this pull request diff. Focus on correctness, regressions, async/concurrency bugs, and security. Group findings by severity and cite file and line. Do not modify files." > review.md
+          test -s review.md
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --body-file review.md
