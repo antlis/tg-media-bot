@@ -35,7 +35,7 @@ jobs:
         run: |
           npm install --global @opencode/cli@2
           gh pr diff "${{ github.event.pull_request.number }}" > pr.diff
-          opencode run --standalone --model "${{ vars.OPENCODE_MODEL || 'opencode-go/kimi-k3' }}" \
+          opencode run --standalone --model "${{ vars.OPENCODE_MODEL || 'opencode-go/deepseek-v4.1-flash' }}" \
             --agent plan --file pr.diff \
             "Review this pull request diff. Focus on correctness, regressions, async/concurrency bugs, and security. Group findings by severity and cite file and line. Do not modify files." > review.md
           test -s review.md
