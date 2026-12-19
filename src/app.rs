@@ -313,17 +313,13 @@ pub fn render_status(job: &Job) -> String {
     let url = job.url.trim();
     let mut text = String::with_capacity(384);
     let _ = write!(text, "<b>{}</b> · {}", stage_label(t, &stage), job.quality.label(t));
-    if let Some(title) = job.title() {
-        if !title.trim().is_empty() {
-            if url.is_empty() {
-                let _ = write!(text, "\n🎬 <b>{}</b>", html_escape(&title));
-            } else {
-                let _ = write!(text, "\n🎬 <a href=\"{}\"><b>{}</b></a>", html_escape(url), html_escape(&title));
-            }
+    if let Some(title) = job.title().filter(|t| !t.trim().is_empty()) {
+        if url.is_empty() {
+            let _ = write!(text, "\n🎬 <b>{}</b>", html_escape(&title));
+        } else {
+            let _ = write!(text, "\n🎬 <a href=\"{}\"><b>{}</b></a>", html_escape(url), html_escape(&title));
         }
-    } else if url.is_empty() {
-        let _ = write!(text, "\n🎬 <b>Telegram media</b>");
-    } else {
+    } else if !url.is_empty() {
         let _ = write!(
             text,
             "\n🎬 <a href=\"{}\"><b>{}</b></a>",
@@ -1112,7 +1108,7 @@ impl App {
             "audio" => MediaKind::Audio,
             _ => MediaKind::Document,
         };
-        let caption = (!job.minimal).then(|| build_caption(&entry.title, &job.url));
+        let caption = (!job.minimal).then(|| build_caption(&entry.title, &job.url)).filter(|c| !c.is_empty());
         let media = Media {
             kind,
             chat_id: job.chat_id,
@@ -1138,16 +1134,19 @@ impl App {
     }
 
     async fn upload(&self, job: &Job, ready: &Ready) -> Result<Message, TgError> {
-        let caption = (!job.minimal).then(|| {
-            if let Some((index, total)) = ready.part {
-                let t = job.lang.t();
-                let label = fill(t.part_label, &[("i", &index.to_string()), ("n", &total.to_string())]);
-                let title = if ready.title.trim().is_empty() { label } else { format!("{label} · {}", ready.title) };
-                build_caption(&title, &job.url)
-            } else {
-                build_caption(&ready.title, &job.url)
-            }
-        });
+        let caption = (!job.minimal)
+            .then(|| {
+                if let Some((index, total)) = ready.part {
+                    let t = job.lang.t();
+                    let label = fill(t.part_label, &[("i", &index.to_string()), ("n", &total.to_string())]);
+                    let title =
+                        if ready.title.trim().is_empty() { label } else { format!("{label} · {}", ready.title) };
+                    build_caption(&title, &job.url)
+                } else {
+                    build_caption(&ready.title, &job.url)
+                }
+            })
+            .filter(|c| !c.is_empty());
         let source = if self.cfg.local_api_files {
             local_api_readable(&ready.path).await;
             if let Some(thumb) = &ready.thumb {
@@ -1322,11 +1321,11 @@ impl App {
         let (file, source_kind, image) = telegram_media(&copied).ok_or(DlError::Rejected(Reject::NoMedia))?;
         let title = file
             .title
-            .clone()
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| copied.caption.clone().filter(|s| !s.trim().is_empty()))
-            .or_else(|| file.file_name.as_deref().map(telegram::file_stem).filter(|s| !s.trim().is_empty()))
-            .unwrap_or_else(|| if image { "Photo".to_string() } else { "Telegram media".to_string() });
+            .as_deref()
+            .and_then(util::meaningful_title)
+            .or_else(|| copied.caption.as_deref().and_then(util::meaningful_title))
+            .or_else(|| file.file_name.as_deref().map(telegram::file_stem).and_then(|s| util::meaningful_title(&s)))
+            .unwrap_or_default();
         let media = DirectMedia {
             file_id: file.file_id.clone(),
             kind: if source_kind == Kind::Audio { Kind::Audio } else { Kind::Video },
@@ -1345,15 +1344,7 @@ impl App {
     async fn fetch_direct(&self, job: &Job, media: &DirectMedia, dir: &Path) -> Result<Fetched, DlError> {
         job.stage.send_replace(Stage::Probing);
         let kind = if media.kind == Kind::Audio { Kind::Audio } else { job.quality.kind() };
-        let title = if media.title.trim().is_empty() {
-            if media.image {
-                "Photo".to_string()
-            } else {
-                "Telegram media".to_string()
-            }
-        } else {
-            media.title.clone()
-        };
+        let title = util::meaningful_title(&media.title).unwrap_or_default();
         let duration = media.duration.unwrap_or(0) as f64;
         let timeout = Duration::from_secs(self.cfg.download_timeout.max(60));
         let tg_file =
@@ -1423,10 +1414,10 @@ pub fn direct_media(msg: &Message) -> Option<DirectMedia> {
     let (file, source_kind, image) = telegram_media(msg)?;
     let title = file
         .title
-        .clone()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| file.file_name.as_deref().map(telegram::file_stem).filter(|s| !s.trim().is_empty()))
-        .unwrap_or_else(|| if image { "Photo".to_string() } else { "Telegram media".to_string() });
+        .as_deref()
+        .and_then(util::meaningful_title)
+        .or_else(|| file.file_name.as_deref().map(telegram::file_stem).and_then(|s| util::meaningful_title(&s)))
+        .unwrap_or_default();
     Some(DirectMedia {
         file_id: file.file_id.clone(),
         kind: if source_kind == Kind::Audio { Kind::Audio } else { Kind::Video },
@@ -1719,7 +1710,16 @@ mod tests {
         assert!(photo.image);
         assert_eq!(photo.file_id, "large");
         assert_eq!(photo.file_size, Some(9000));
-        assert_eq!(photo.title, "Photo");
+        assert!(photo.title.is_empty());
+
+        let opaque_animation: Message = serde_json::from_value(serde_json::json!({
+            "message_id": 12,
+            "chat": { "id": 418870313_i64, "type": "private" },
+            "animation": { "file_id": "anim", "file_name": "8co28-1649586093128581120.mp4", "mime_type": "video/mp4" }
+        }))
+        .unwrap();
+        let anim = direct_media(&opaque_animation).expect("animation attachment");
+        assert!(anim.title.is_empty());
 
         let mut j = job("https://x.com/v", Quality::Audio);
         j.url.clear();

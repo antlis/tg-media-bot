@@ -307,6 +307,44 @@ pub fn truncate_chars(s: &str, max: usize) -> &str {
 }
 
 /// Filesystem- and Telegram-safe file stem, capped at `max_bytes`.
+/// Drop generic or machine-generated attachment names so UI/captions show nothing
+/// instead of noise like "Photo" or "8co28-1649586093128581120".
+pub fn meaningful_title(s: &str) -> Option<String> {
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let low = t.to_ascii_lowercase();
+    if matches!(
+        low.as_str(),
+        "photo"
+            | "image"
+            | "img"
+            | "picture"
+            | "gif"
+            | "animation"
+            | "video"
+            | "audio"
+            | "document"
+            | "file"
+            | "media"
+            | "telegram media"
+            | "telegram photo"
+            | "untitled"
+            | "unknown"
+    ) {
+        return None;
+    }
+    let token_only = t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    let has_whitespace = t.chars().any(char::is_whitespace);
+    let has_digit = t.chars().any(|c| c.is_ascii_digit());
+    let longest_digits = t.split(|c: char| !c.is_ascii_digit()).map(str::len).max().unwrap_or(0);
+    if token_only && (longest_digits >= 10 || (!has_whitespace && t.len() >= 14 && has_digit)) {
+        return None;
+    }
+    Some(t.to_string())
+}
+
 pub fn sanitize_filename(name: &str, max_bytes: usize) -> String {
     let mut out = String::with_capacity(name.len());
     let mut last_space = false;
@@ -396,6 +434,18 @@ mod tests {
         assert_eq!(progress_bar(0.0), "▱▱▱▱▱▱▱▱▱▱");
         assert_eq!(progress_bar(55.0), "▰▰▰▰▰▱▱▱▱▱");
         assert_eq!(progress_bar(250.0), "▰▰▰▰▰▰▰▰▰▰");
+    }
+
+    #[test]
+    fn filters_unhelpful_titles() {
+        assert_eq!(meaningful_title("  "), None);
+        assert_eq!(meaningful_title("Photo"), None);
+        assert_eq!(meaningful_title("Telegram media"), None);
+        assert_eq!(meaningful_title("8co28-1649586093128581120"), None);
+        assert_eq!(meaningful_title("1649586093128581120"), None);
+        assert_eq!(meaningful_title("Black Cat"), Some("Black Cat".into()));
+        assert_eq!(meaningful_title("mredrollo - Follower"), Some("mredrollo - Follower".into()));
+        assert_eq!(meaningful_title("Track01"), Some("Track01".into()));
     }
 
     #[test]

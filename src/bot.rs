@@ -93,6 +93,7 @@ fn status_menu(app: &App, user_id: i64, lang: Lang) -> (String, Value) {
             Some(title) if !title.trim().is_empty() => {
                 format!("  🎬 <b>{}</b>\n", util::html_escape(util::truncate_chars(&title, 80)))
             }
+            _ if job.url.trim().is_empty() => String::new(),
             _ => format!("  🎬 <i>{}</i>\n", t.st_title_pending),
         };
         let url_label = if job.url.trim().is_empty() {
@@ -257,6 +258,9 @@ async fn ask_quality(app: &Arc<App>, ctx: &Ctx, urls: Vec<String>, user_msg_id: 
         }
     }
 
+    if app.store.minimal(ctx.chat) {
+        title_opt = None;
+    }
     let text = if urls.len() == 1 {
         match (title_opt.as_deref(), duration_secs) {
             (Some(title), Some(dur)) => format!(
@@ -282,7 +286,7 @@ async fn ask_quality(app: &Arc<App>, ctx: &Ctx, urls: Vec<String>, user_msg_id: 
 /// Ask which quality to use for a directly forwarded/sent Telegram attachment.
 async fn ask_quality_direct(app: &Arc<App>, ctx: &Ctx, media: DirectMedia, user_msg_id: Option<i64>) {
     let t = ctx.lang.t();
-    let title = media.title.trim();
+    let title = if app.store.minimal(ctx.chat) { "" } else { media.title.trim() };
     let duration = media.duration.filter(|d| *d > 0);
     let text = match (!title.is_empty(), duration) {
         (true, Some(dur)) => format!(
