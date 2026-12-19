@@ -62,7 +62,7 @@ pub struct Job {
 
 impl Job {
     pub fn title(&self) -> Option<String> {
-        lock(&self.title).clone()
+        lock(&self.title).as_deref().and_then(util::meaningful_title)
     }
 
     pub fn set_title(&self, title: impl Into<String>) {
@@ -265,7 +265,8 @@ fn is_transient(err: &JobError) -> bool {
 }
 
 fn build_caption(title: &str, url: &str) -> String {
-    let title = title.trim();
+    let title = util::meaningful_title(title);
+    let title = title.as_deref().unwrap_or("");
     if url.trim().is_empty() {
         let escaped = html_escape(title);
         return util::truncate_chars(&escaped, CAPTION_MAX).to_string();
@@ -634,9 +635,8 @@ impl App {
         let cached_meta = self.store.find_cached_meta(&[key.clone(), video_key.clone()]);
         let cached_title = cached_meta
             .as_ref()
-            .map(|(t, _)| t.clone())
-            .filter(|t| !t.trim().is_empty())
-            .or_else(|| req.direct.as_ref().map(|d| d.title.clone()).filter(|t| !t.trim().is_empty()));
+            .and_then(|(t, _)| util::meaningful_title(t))
+            .or_else(|| req.direct.as_ref().and_then(|d| util::meaningful_title(&d.title)));
         let mut cached_thumb = cached_meta.and_then(|(_, th)| th);
         if cached_thumb.is_none() && req.direct.is_none() {
             cached_thumb = crate::meta::quick_thumb(&req.url);
@@ -1202,7 +1202,11 @@ impl App {
 
         if let Some(direct) = &job.direct {
             let fetched = self.fetch_direct(job, direct, dir).await.map_err(JobError::Dl)?;
-            job.set_title(&fetched.title);
+            if fetched.title.trim().is_empty() {
+                *lock(&job.title) = None;
+            } else {
+                job.set_title(&fetched.title);
+            }
             let ready = if direct.image {
                 media::prepare_image(fetched)
             } else {
@@ -1632,6 +1636,8 @@ mod tests {
         );
         assert_eq!(build_caption("  ", "https://x.com"), "<code>https://x.com</code>");
         assert_eq!(build_caption("Song & Dance", ""), "Song &amp; Dance");
+        assert_eq!(build_caption("Telegram media", ""), "");
+        assert_eq!(build_caption("Photo", "https://x.com"), "<code>https://x.com</code>");
         let long = "я".repeat(5000);
         let c = build_caption(&long, "https://x.com/v");
         let visible = c.replace("<code>", "").replace("</code>", "");

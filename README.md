@@ -20,7 +20,7 @@ The bot is built for maximum performance and minimal resource use: it idles at a
 - ⚡ **High speed, low memory** — Rust core with an async runtime. The bot stays stable even on the cheapest VPS plans.
 - 📦 **Files up to 2 GB per message** — a bundled local Telegram Bot API server bypasses the standard 50 MB limit; larger videos and audio are split into parts and sent as separate messages.
 - 🎯 **Quality picker** — interactive buttons for links (max, 1080p, 720p, 480p, 360p, or audio-only; set `MAX_HEIGHT=1440` for 2K) and forwarded video/audio (best quality or audio-only). Forwarded photos download immediately. Pin a default for links with `/quality`.
-- 📎 **Direct Telegram forwarding** — send or forward a photo, video, audio file, voice message or document straight to the bot (in a DM, or in a group when forwarded, addressed, or replied to). No link is needed; generic/opaque attachment names are omitted from captions.
+- 📎 **Direct Telegram forwarding** — send or forward a photo, video, audio file, voice message or document straight to the bot (in a private chat with the bot, or in a group only when you reply to or `@` mention the bot). No link is needed; generic/opaque attachment names are omitted from captions.
 - 🚀 **Smart cache (instant delivery)** — previously downloaded media is resent instantly by `file_id`, with no re-download. Links are normalized (YouTube Shorts, X/Twitter posts, …) so duplicates are detected before a download even starts.
 - 🧹 **Clean chat** — service messages ("Downloading…"), the quality menu and the original link message are deleted after a successful upload; the source link and title stay in the file caption.
 - 👥 **Fair queueing** — a personal queue per user, so one spammer can't lock everyone else out.
@@ -198,7 +198,7 @@ nix run github:antlis/tg-media-bot   # flakes pin nixpkgs; `nix flake update` bu
 
 ### Groups
 
-When an allowed user (`ALLOWED_USERS`) messages the bot in a group, the group is activated and all its members can use the bot. So the bot reacts to plain links without an `@` mention, turn off **Group Privacy** in the bot's settings via [@BotFather](https://t.me/BotFather). Forwarded media in groups is handled automatically; media sent directly in a group needs a reply to the bot or an `@` mention.
+When an allowed user (`ALLOWED_USERS`) messages the bot in a group, the group is activated and all its members can use the bot. So the bot reacts to plain links without an `@` mention, turn off **Group Privacy** in the bot's settings via [@BotFather](https://t.me/BotFather). In groups, forwarded messages and direct media are only handled when you reply to the bot or mention it with `@`; plain links in active groups still work as before.
 
 ---
 

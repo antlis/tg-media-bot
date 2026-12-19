@@ -199,6 +199,17 @@ fn is_addressed(msg: &Message, text: &str, bot_id: i64, bot_username: &str) -> b
         || (!bot_username.is_empty() && text.to_lowercase().contains(&format!("@{}", bot_username.to_lowercase())))
 }
 
+/// In groups, forwarded messages are only handled when the bot is addressed
+/// directly (reply or @username), never automatically.
+fn ignore_forwarded_group(msg: &Message, addressed: bool) -> bool {
+    msg.chat.is_group() && msg.is_forwarded() && !addressed
+}
+
+/// Direct media works in private chats, or in groups only when addressed.
+fn direct_media_allowed(msg: &Message, addressed: bool) -> bool {
+    !msg.chat.is_group() || addressed
+}
+
 fn urls_of(msg: &Message, text: &str, allowed: &[String], filter: bool) -> Vec<String> {
     let mut urls = util::extract_urls(text, MAX_LINKS_PER_MESSAGE);
     for e in msg.entities.iter().chain(&msg.caption_entities) {
@@ -286,7 +297,8 @@ async fn ask_quality(app: &Arc<App>, ctx: &Ctx, urls: Vec<String>, user_msg_id: 
 /// Ask which quality to use for a directly forwarded/sent Telegram attachment.
 async fn ask_quality_direct(app: &Arc<App>, ctx: &Ctx, media: DirectMedia, user_msg_id: Option<i64>) {
     let t = ctx.lang.t();
-    let title = if app.store.minimal(ctx.chat) { "" } else { media.title.trim() };
+    let clean = util::meaningful_title(&media.title);
+    let title = if app.store.minimal(ctx.chat) { "" } else { clean.as_deref().unwrap_or("") };
     let duration = media.duration.filter(|d| *d > 0);
     let text = match (!title.is_empty(), duration) {
         (true, Some(dur)) => format!(
@@ -475,15 +487,18 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
     }
 
     let addressed = is_addressed(&msg, &text, app.bot.id, &app.bot.username);
+    if ignore_forwarded_group(&msg, addressed) {
+        return;
+    }
     if let Some(media) = direct_media(&msg) {
-        if !msg.chat.is_group() || addressed || msg.is_forwarded() {
+        if direct_media_allowed(&msg, addressed) {
             if media.image {
                 enqueue_direct(app, &ctx, media, Quality::Max, None, Some(msg.message_id)).await;
             } else {
                 ask_quality_direct(app, &ctx, media, Some(msg.message_id)).await;
             }
-            return;
         }
+        return;
     }
     let urls = urls_of(&msg, &text, &app.cfg.allowed_domains, msg.chat.is_group() && !addressed);
     if urls.is_empty() {
@@ -862,6 +877,54 @@ async fn handle_callback(app: &Arc<App>, cb: CallbackQuery) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forwarded_group_messages_require_addressing() {
+        let parse = |v: serde_json::Value| -> Message { serde_json::from_value(v).unwrap() };
+        let group = || serde_json::json!({"id": -1001_i64, "type": "supergroup"});
+        let forwarded = parse(serde_json::json!({
+            "message_id": 1,
+            "chat": group(),
+            "photo": [{ "file_id": "p" }],
+            "forward_origin": { "type": "channel" }
+        }));
+        assert!(forwarded.is_forwarded());
+        assert!(ignore_forwarded_group(&forwarded, false));
+        assert!(!direct_media_allowed(&forwarded, false));
+
+        let mentioned = parse(serde_json::json!({
+            "message_id": 2,
+            "chat": group(),
+            "caption": "@mybot",
+            "photo": [{ "file_id": "p" }],
+            "forward_origin": { "type": "channel" }
+        }));
+        assert!(is_addressed(&mentioned, "@mybot", 99, "mybot"));
+        assert!(!ignore_forwarded_group(&mentioned, true));
+        assert!(direct_media_allowed(&mentioned, true));
+
+        let replied = parse(serde_json::json!({
+            "message_id": 3,
+            "chat": group(),
+            "photo": [{ "file_id": "p" }],
+            "reply_to_message": {
+                "message_id": 1,
+                "chat": group(),
+                "from": { "id": 99, "is_bot": true }
+            }
+        }));
+        assert!(is_addressed(&replied, "", 99, "mybot"));
+
+        let private = parse(serde_json::json!({
+            "message_id": 4,
+            "chat": { "id": 55_i64, "type": "private" },
+            "photo": [{ "file_id": "p" }],
+            "forward_origin": { "type": "channel" }
+        }));
+        assert!(is_addressed(&private, "", 99, "mybot"));
+        assert!(!ignore_forwarded_group(&private, false));
+        assert!(direct_media_allowed(&private, false));
+    }
 
     #[test]
     fn commands() {
