@@ -1204,7 +1204,11 @@ impl App {
         if let Some(direct) = &job.direct {
             let fetched = self.fetch_direct(job, direct, dir).await.map_err(JobError::Dl)?;
             job.set_title(&fetched.title);
-            let ready = media::prepare(&self.cfg, fetched, &job.stage).await;
+            let ready = if direct.image {
+                media::prepare_image(fetched)
+            } else {
+                media::prepare(&self.cfg, fetched, &job.stage).await
+            };
             drop(dl_slot);
             return self.deliver_ready(job, ready).await;
         }
@@ -1315,18 +1319,19 @@ impl App {
         if let Err(e) = self.bot.delete_message(job.chat_id, copied_id).await {
             log::warn!("could not delete temporary Telegram copy {copied_id}: {e}");
         }
-        let (file, source_kind) = telegram_media(&copied).ok_or(DlError::Rejected(Reject::NoMedia))?;
+        let (file, source_kind, image) = telegram_media(&copied).ok_or(DlError::Rejected(Reject::NoMedia))?;
         let title = file
             .title
             .clone()
             .filter(|s| !s.trim().is_empty())
             .or_else(|| copied.caption.clone().filter(|s| !s.trim().is_empty()))
             .or_else(|| file.file_name.as_deref().map(telegram::file_stem).filter(|s| !s.trim().is_empty()))
-            .unwrap_or_else(|| "Telegram media".to_string());
+            .unwrap_or_else(|| if image { "Photo".to_string() } else { "Telegram media".to_string() });
         let media = DirectMedia {
             file_id: file.file_id.clone(),
             kind: if source_kind == Kind::Audio { Kind::Audio } else { Kind::Video },
             title,
+            image,
             performer: file.performer.clone().unwrap_or_default(),
             duration: file.duration,
             file_name: file.file_name.clone(),
@@ -1340,14 +1345,27 @@ impl App {
     async fn fetch_direct(&self, job: &Job, media: &DirectMedia, dir: &Path) -> Result<Fetched, DlError> {
         job.stage.send_replace(Stage::Probing);
         let kind = if media.kind == Kind::Audio { Kind::Audio } else { job.quality.kind() };
-        let title = if media.title.trim().is_empty() { "Telegram media".to_string() } else { media.title.clone() };
+        let title = if media.title.trim().is_empty() {
+            if media.image {
+                "Photo".to_string()
+            } else {
+                "Telegram media".to_string()
+            }
+        } else {
+            media.title.clone()
+        };
         let duration = media.duration.unwrap_or(0) as f64;
         let timeout = Duration::from_secs(self.cfg.download_timeout.max(60));
         let tg_file =
             self.bot.get_file(&media.file_id, timeout).await.map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
         let file_path =
             tg_file.file_path.clone().ok_or_else(|| DlError::Failed("telegram: file path missing".into()))?;
-        let ext = telegram::media_extension(&file_path, media.file_name.as_deref(), media.mime_type.as_deref(), kind);
+        let ext = telegram::media_extension(
+            &file_path,
+            media.file_name.as_deref().or(if media.image { Some("photo.jpg") } else { None }),
+            media.mime_type.as_deref(),
+            kind,
+        );
         let dest = dir.join(format!("media.{ext}"));
         job.stage.send_replace(Stage::Downloading { pct: None, speed: None, eta: None });
         let downloaded = if let Some(src) =
@@ -1402,17 +1420,18 @@ impl App {
 
 /// Turn an incoming media message (e.g. a forwarded audio/video) into a job source.
 pub fn direct_media(msg: &Message) -> Option<DirectMedia> {
-    let (file, source_kind) = telegram_media(msg)?;
+    let (file, source_kind, image) = telegram_media(msg)?;
     let title = file
         .title
         .clone()
         .filter(|s| !s.trim().is_empty())
         .or_else(|| file.file_name.as_deref().map(telegram::file_stem).filter(|s| !s.trim().is_empty()))
-        .unwrap_or_else(|| "Telegram media".to_string());
+        .unwrap_or_else(|| if image { "Photo".to_string() } else { "Telegram media".to_string() });
     Some(DirectMedia {
         file_id: file.file_id.clone(),
         kind: if source_kind == Kind::Audio { Kind::Audio } else { Kind::Video },
         title,
+        image,
         performer: file.performer.clone().unwrap_or_default(),
         duration: file.duration,
         file_name: file.file_name.clone(),
@@ -1422,15 +1441,31 @@ pub fn direct_media(msg: &Message) -> Option<DirectMedia> {
     })
 }
 
-fn telegram_media(msg: &Message) -> Option<(&telegram::FileRef, Kind)> {
+fn telegram_media(msg: &Message) -> Option<(telegram::FileRef, Kind, bool)> {
     if let Some(v) = &msg.video {
-        Some((v, Kind::Video))
+        Some((v.clone(), Kind::Video, false))
     } else if let Some(v) = &msg.animation {
-        Some((v, Kind::Video))
+        Some((v.clone(), Kind::Video, false))
     } else if let Some(a) = &msg.audio {
-        Some((a, Kind::Audio))
+        Some((a.clone(), Kind::Audio, false))
     } else if let Some(v) = &msg.voice {
-        Some((v, Kind::Audio))
+        Some((v.clone(), Kind::Audio, false))
+    } else if let Some(photos) = &msg.photo {
+        let p = photos.iter().max_by_key(|p| (p.width as u64 * p.height as u64, p.file_size.unwrap_or(0)))?;
+        Some((
+            telegram::FileRef {
+                file_id: p.file_id.clone(),
+                file_size: p.file_size,
+                duration: None,
+                height: Some(p.height),
+                file_name: None,
+                mime_type: None,
+                title: None,
+                performer: None,
+            },
+            Kind::Video,
+            true,
+        ))
     } else {
         msg.document.as_ref().map(|d| {
             let low_name = d.file_name.as_deref().unwrap_or("").to_ascii_lowercase();
@@ -1442,7 +1477,7 @@ fn telegram_media(msg: &Message) -> Option<(&telegram::FileRef, Kind)> {
             } else {
                 Kind::Video
             };
-            (d, kind)
+            (d.clone(), kind, false)
         })
     }
 }
@@ -1670,6 +1705,21 @@ mod tests {
         assert_eq!(media.performer, "Artist");
         assert_eq!(media.duration, Some(321));
         assert_eq!(build_caption(&media.title, ""), "Track");
+
+        let photo_msg: Message = serde_json::from_value(serde_json::json!({
+            "message_id": 11,
+            "chat": { "id": 418870313_i64, "type": "private" },
+            "photo": [
+                { "file_id": "small", "width": 100, "height": 100, "file_size": 1000 },
+                { "file_id": "large", "width": 800, "height": 600, "file_size": 9000 }
+            ]
+        }))
+        .unwrap();
+        let photo = direct_media(&photo_msg).expect("photo attachment");
+        assert!(photo.image);
+        assert_eq!(photo.file_id, "large");
+        assert_eq!(photo.file_size, Some(9000));
+        assert_eq!(photo.title, "Photo");
 
         let mut j = job("https://x.com/v", Quality::Audio);
         j.url.clear();

@@ -555,6 +555,33 @@ pub async fn prepare(cfg: &Config, fetched: Fetched, stage: &watch::Sender<Stage
     }
 }
 
+/// Images are delivered as photos without ffprobe/transcoding.
+pub fn prepare_image(fetched: Fetched) -> Ready {
+    let Fetched { mut path, title, probed, .. } = fetched;
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("jpg");
+    let file_name = format!("{}.{ext}", util::sanitize_filename(&title, 120));
+    let named = path.with_file_name(&file_name);
+    if named != path && std::fs::rename(&path, &named).is_ok() {
+        path = named;
+    }
+    let actual_name = path.file_name().and_then(|n| n.to_str()).unwrap_or(&file_name).to_string();
+    let size = path.metadata().map(|m| m.len()).unwrap_or(0);
+    Ready {
+        path,
+        file_name: actual_name,
+        kind: MediaKind::Photo,
+        title,
+        performer: String::new(),
+        duration: 0,
+        width: None,
+        height: None,
+        thumb: None,
+        size,
+        probed,
+        part: None,
+    }
+}
+
 /// Split an oversized video/audio file into parts that fit `MAX_FILE_SIZE_MB`.
 /// `-c copy` is used so splitting never re-encodes; parts land in `parts/`.
 pub async fn split(cfg: &Config, ready: Ready, stage: &watch::Sender<Stage>) -> Result<Vec<Ready>, SplitError> {

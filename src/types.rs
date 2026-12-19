@@ -26,6 +26,8 @@ pub struct DirectMedia {
     pub mime_type: Option<String>,
     pub height: Option<u32>,
     pub file_size: Option<u64>,
+    #[serde(default)]
+    pub image: bool,
 }
 
 /// A quality choice: what the picker buttons and `/quality` offer.

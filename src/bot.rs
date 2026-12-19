@@ -473,7 +473,11 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
     let addressed = is_addressed(&msg, &text, app.bot.id, &app.bot.username);
     if let Some(media) = direct_media(&msg) {
         if !msg.chat.is_group() || addressed || msg.is_forwarded() {
-            ask_quality_direct(app, &ctx, media, Some(msg.message_id)).await;
+            if media.image {
+                enqueue_direct(app, &ctx, media, Quality::Max, None, Some(msg.message_id)).await;
+            } else {
+                ask_quality_direct(app, &ctx, media, Some(msg.message_id)).await;
+            }
             return;
         }
     }

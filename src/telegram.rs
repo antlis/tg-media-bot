@@ -99,6 +99,10 @@ pub fn media_extension(
         "audio/aac" => "aac".into(),
         "audio/flac" | "audio/x-flac" => "flac".into(),
         "audio/wav" | "audio/x-wav" => "wav".into(),
+        "image/jpeg" => "jpg".into(),
+        "image/png" => "png".into(),
+        "image/webp" => "webp".into(),
+        "image/gif" => "gif".into(),
         _ => match kind {
             crate::types::Kind::Audio => "m4a",
             crate::types::Kind::Video => "mp4",
@@ -195,6 +199,16 @@ pub struct Entity {
 }
 
 #[derive(Deserialize, Debug, Clone)]
+pub struct PhotoSize {
+    pub file_id: String,
+    pub file_size: Option<u64>,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+}
+
+#[derive(Deserialize, Debug, Clone)]
 pub struct FileRef {
     pub file_id: String,
     pub file_size: Option<u64>,
@@ -232,6 +246,7 @@ pub struct Message {
     pub audio: Option<FileRef>,
     pub voice: Option<FileRef>,
     pub document: Option<FileRef>,
+    pub photo: Option<Vec<PhotoSize>>,
     #[serde(default)]
     pub forward_origin: Option<Value>,
     #[serde(default)]
@@ -278,6 +293,7 @@ pub struct Update {
 pub enum MediaKind {
     Video,
     Audio,
+    Photo,
     Document,
 }
 
@@ -286,6 +302,7 @@ impl MediaKind {
         match self {
             MediaKind::Video => "sendVideo",
             MediaKind::Audio => "sendAudio",
+            MediaKind::Photo => "sendPhoto",
             MediaKind::Document => "sendDocument",
         }
     }
@@ -294,6 +311,7 @@ impl MediaKind {
         match self {
             MediaKind::Video => "video",
             MediaKind::Audio => "audio",
+            MediaKind::Photo => "photo",
             MediaKind::Document => "document",
         }
     }
@@ -650,7 +668,7 @@ impl Bot {
         if let Some(c) = m.caption {
             form = form.text("caption", c.to_string()).text("parse_mode", "HTML");
         }
-        if let Some(d) = m.duration.filter(|_| m.kind != MediaKind::Document) {
+        if let Some(d) = m.duration.filter(|_| matches!(m.kind, MediaKind::Video | MediaKind::Audio)) {
             form = form.text("duration", d.to_string());
         }
         if m.kind == MediaKind::Video {
