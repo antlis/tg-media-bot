@@ -134,10 +134,15 @@ pub enum Cancel {
     Denied,
 }
 
-/// A pending quality question: the links waiting for an answer.
+/// A pending quality question: links or a direct media attachment waiting for an answer.
+pub enum PendingSource {
+    Urls(Vec<String>),
+    Direct(DirectMedia),
+}
+
 struct Pending {
     user_id: i64,
-    urls: Vec<String>,
+    source: PendingSource,
     user_msg_id: Option<i64>,
     created: Instant,
 }
@@ -551,6 +556,14 @@ impl App {
     // -- quality question ---------------------------------------------------
 
     pub fn stash_urls(&self, user_id: i64, urls: Vec<String>, user_msg_id: Option<i64>) -> String {
+        self.stash_source(user_id, PendingSource::Urls(urls), user_msg_id)
+    }
+
+    pub fn stash_direct(&self, user_id: i64, media: DirectMedia, user_msg_id: Option<i64>) -> String {
+        self.stash_source(user_id, PendingSource::Direct(media), user_msg_id)
+    }
+
+    fn stash_source(&self, user_id: i64, source: PendingSource, user_msg_id: Option<i64>) -> String {
         let mut pending = lock(&self.pending);
         pending.retain(|_, p| p.created.elapsed() < PENDING_TTL);
         if pending.len() >= PENDING_MAX {
@@ -559,13 +572,13 @@ impl App {
             }
         }
         let token = self.new_id(self.next_seq());
-        pending.insert(token.clone(), Pending { user_id, urls, user_msg_id, created: Instant::now() });
+        pending.insert(token.clone(), Pending { user_id, source, user_msg_id, created: Instant::now() });
         token
     }
 
-    /// Take the links behind a quality question. `Err(true)` means the
+    /// Take the links or media behind a quality question. `Err(true)` means the
     /// question belongs to someone else, `Err(false)` that it expired.
-    pub fn take_urls(&self, token: &str, user_id: i64) -> Result<(Vec<String>, Option<i64>), bool> {
+    pub fn take_source(&self, token: &str, user_id: i64) -> Result<(PendingSource, Option<i64>), bool> {
         let mut pending = lock(&self.pending);
         match pending.get(token) {
             None => Err(false),
@@ -573,9 +586,12 @@ impl App {
                 pending.remove(token);
                 Err(false)
             }
-            // Only the person who sent the links answers for them.
+            // Only the person who sent the question answers for it.
             Some(p) if p.user_id != user_id => Err(true),
-            Some(_) => Ok(pending.remove(token).map(|p| (p.urls, p.user_msg_id)).unwrap_or_default()),
+            Some(_) => match pending.remove(token) {
+                Some(p) => Ok((p.source, p.user_msg_id)),
+                None => Err(false),
+            },
         }
     }
 

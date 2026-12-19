@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::app::{direct_media, stage_label, App, Cancel, Refusal, Request};
+use crate::app::{direct_media, stage_label, App, Cancel, PendingSource, Refusal, Request};
 use crate::cachekey;
 use crate::i18n::{fill, Lang, Strings, LANG_PROMPT};
 use crate::sys;
 use crate::telegram::{CallbackQuery, Message, Update, User};
-use crate::types::{Kind, Quality, Stage};
+use crate::types::{DirectMedia, Quality, Stage};
 use crate::util;
 
 /// Links taken from one message.
@@ -279,6 +279,58 @@ async fn ask_quality(app: &Arc<App>, ctx: &Ctx, urls: Vec<String>, user_msg_id: 
     app.say(ctx.chat, ctx.thread, &text, Some(kb)).await;
 }
 
+/// Ask which quality to use for a directly forwarded/sent Telegram attachment.
+async fn ask_quality_direct(app: &Arc<App>, ctx: &Ctx, media: DirectMedia, user_msg_id: Option<i64>) {
+    let t = ctx.lang.t();
+    let title = media.title.trim();
+    let duration = media.duration.filter(|d| *d > 0);
+    let text = match (!title.is_empty(), duration) {
+        (true, Some(dur)) => format!(
+            "🎚 <b>{}</b>\n⏱ <b>{}</b>\n\n{}",
+            util::html_escape(util::truncate_chars(title, 100)),
+            util::fmt_duration(dur as u64),
+            t.ask_quality
+        ),
+        (true, None) => {
+            format!("🎚 <b>{}</b>\n\n{}", util::html_escape(util::truncate_chars(title, 100)), t.ask_quality)
+        }
+        (false, Some(dur)) => format!("⏱ <b>{}</b>\n\n{}", util::fmt_duration(dur as u64), t.ask_quality),
+        (false, None) => t.ask_quality.to_string(),
+    };
+    let token = app.stash_direct(ctx.user, media, user_msg_id);
+    app.say(ctx.chat, ctx.thread, &text, Some(telegram_picker_keyboard(t, &token))).await;
+}
+
+/// Queue one direct attachment with the chosen quality, deleting the picker.
+async fn enqueue_direct(
+    app: &Arc<App>,
+    ctx: &Ctx,
+    media: DirectMedia,
+    quality: Quality,
+    picker: Option<i64>,
+    user_msg_id: Option<i64>,
+) {
+    let t = ctx.lang.t();
+    if let Some(msg) = picker {
+        let _ = app.bot.delete_message(ctx.chat, msg).await;
+    }
+    let req = Request {
+        chat_id: ctx.chat,
+        thread_id: ctx.thread,
+        user_id: ctx.user,
+        url: String::new(),
+        direct: Some(media),
+        quality,
+        lang: ctx.lang,
+        status_msg: None,
+        user_msg_id,
+    };
+    if let Err(r) = app.enqueue(req) {
+        let text = r.text(t, app.cfg.user_queue, app.cfg.max_queue);
+        app.say(ctx.chat, ctx.thread, &text, None).await;
+    }
+}
+
 /// Queue `urls` with `quality` and report the result. `picker` is the
 /// question message, if there was one: a single link turns it into its status
 /// message, several links turn it into a summary.
@@ -421,25 +473,7 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
     let addressed = is_addressed(&msg, &text, app.bot.id, &app.bot.username);
     if let Some(media) = direct_media(&msg) {
         if !msg.chat.is_group() || addressed || msg.is_forwarded() {
-            let quality = if media.kind == Kind::Audio { Quality::Audio } else { Quality::Max };
-            let req = Request {
-                chat_id: ctx.chat,
-                thread_id: ctx.thread,
-                user_id: ctx.user,
-                url: String::new(),
-                direct: Some(media),
-                quality,
-                lang: ctx.lang,
-                status_msg: None,
-                user_msg_id: Some(msg.message_id),
-            };
-            match app.enqueue(req) {
-                Ok(_) => {}
-                Err(r) => {
-                    let text = r.text(t, app.cfg.user_queue, app.cfg.max_queue);
-                    app.say(ctx.chat, ctx.thread, &text, None).await;
-                }
-            }
+            ask_quality_direct(app, &ctx, media, Some(msg.message_id)).await;
             return;
         }
     }
@@ -738,7 +772,7 @@ async fn handle_callback(app: &Arc<App>, cb: CallbackQuery) {
                 app.bot.answer_callback(&cb.id, None, false).await;
                 return;
             };
-            let (urls, user_msg_id) = match app.take_urls(token, cb.from.id) {
+            let (source, user_msg_id) = match app.take_source(token, cb.from.id) {
                 Ok(res) => res,
                 Err(true) => {
                     app.bot.answer_callback(&cb.id, Some(t.not_yours), true).await;
@@ -751,7 +785,14 @@ async fn handle_callback(app: &Arc<App>, cb: CallbackQuery) {
             };
             app.bot.answer_callback(&cb.id, None, false).await;
             let ctx = Ctx { chat: msg.chat.id, thread: msg.thread(), user: cb.from.id, lang };
-            enqueue_all(app, &ctx, urls, quality, Some(msg.message_id), user_msg_id).await;
+            match source {
+                PendingSource::Urls(urls) => {
+                    enqueue_all(app, &ctx, urls, quality, Some(msg.message_id), user_msg_id).await;
+                }
+                PendingSource::Direct(media) => {
+                    enqueue_direct(app, &ctx, media, quality, Some(msg.message_id), user_msg_id).await;
+                }
+            }
         }
         // /quality: remember a default.
         "d" => {
