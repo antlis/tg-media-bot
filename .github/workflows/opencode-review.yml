@@ -2,7 +2,7 @@ name: OpenCode review
 
 # Advisory review comment on PRs using OpenCode Go. Needs the secret OPENCODE_API_KEY; set the
 # repository variable OPENCODE_MODEL to override the model. Without the key, or if OpenCode
-# errors, the job still succeeds, so the review never blocks a PR.
+# errors, no comment is posted and the workflow still succeeds, so the review never blocks a PR.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -13,30 +13,105 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      pull-requests: write
-      issues: write
+      pull-requests: read
     timeout-minutes: 15
-    env:
-      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
     steps:
-      - name: Not configured
-        if: env.OPENCODE_API_KEY == ''
-        run: echo "::notice::OPENCODE_API_KEY is not set, so this PR was not reviewed"
-
-      - uses: actions/checkout@v4
-        if: env.OPENCODE_API_KEY != ''
-
-      - name: Review pull request
-        if: env.OPENCODE_API_KEY != ''
-        continue-on-error: true
+      - name: Check configuration
+        id: config
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          npm install --global @opencode/cli@2
-          gh pr diff "${{ github.event.pull_request.number }}" > pr.diff
-          opencode run --standalone --model "${{ vars.OPENCODE_MODEL || 'opencode-go/deepseek-v4.1-flash' }}" \
-            --agent plan --file pr.diff \
-            "Review this pull request diff. Focus on correctness, regressions, async/concurrency bugs, and security. Group findings by severity and cite file and line. Do not modify files." > review.md
-          test -s review.md
-          gh pr comment "${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --body-file review.md
+          if [ -n "$OPENCODE_API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::OPENCODE_API_KEY is not set, so this PR was not reviewed"
+          fi
+
+      - name: Fetch pull request diff
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/review"
+          gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/review/pr.diff"
+          test -s "$RUNNER_TEMP/review/pr.diff"
+
+      - name: Install OpenCode
+        if: steps.config.outputs.enabled == 'true'
+        run: npm install --global --ignore-scripts @opencode/cli@2.6.4
+
+      - name: Review pull request
+        if: steps.config.outputs.enabled == 'true'
+        working-directory: ${{ runner.temp }}/review
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+        run: |
+          cat > opencode.json <<'JSON'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "websearch": false,
+            "permissions": [
+              { "action": "*", "resource": "*", "effect": "deny" }
+            ],
+            "agents": {
+              "reviewer": {
+                "description": "Reviews a pull request diff without using tools",
+                "mode": "primary",
+                "steps": 1,
+                "system": "You are a code reviewer. The complete pull request diff is attached to the prompt. Review only that diff. Do not call tools, run commands, or ask questions. Reply with a Markdown review grouped by severity (High, Medium, Low), citing file and line, or state \"No findings.\" if there are none.",
+                "permissions": [
+                  { "action": "*", "resource": "*", "effect": "deny" }
+                ]
+              }
+            }
+          }
+          JSON
+          if opencode run --standalone --model "${OPENCODE_MODEL:-opencode-go/deepseek-v4.1-flash}" \
+            --agent reviewer --file pr.diff \
+            "Review the attached pull request diff. Focus on correctness, regressions, async/concurrency bugs, and security." > review.md; then
+            if [ ! -s review.md ] || grep -q $'<\uff5c' review.md; then
+              echo "::warning::OpenCode produced no usable review, so no comment will be posted."
+              rm -f review.md
+            fi
+          else
+            echo "::warning::OpenCode review failed, so no comment will be posted."
+            rm -f review.md
+          fi
+
+      - name: Upload review
+        if: steps.config.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-review
+          path: ${{ runner.temp }}/review/review.md
+          if-no-files-found: ignore
+
+  comment:
+    needs: review
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - name: Download review
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: opencode-review
+          path: ${{ runner.temp }}/review
+
+      - name: Post review comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -s "$RUNNER_TEMP/review/review.md" ]; then
+            echo "::notice::No review to post."
+            exit 0
+          fi
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review/review.md"
