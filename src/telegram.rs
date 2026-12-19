@@ -661,7 +661,7 @@ impl Bot {
                 if let Some(thumb) = m.thumb {
                     form = form.text("thumbnail", file_uri(thumb));
                 }
-                timeout = Duration::from_secs(900);
+                timeout = Duration::from_secs(4 * 3600);
             }
             Source::Upload(path) => {
                 let (part, len) = file_part(path, m.file_name, sent).await?;
