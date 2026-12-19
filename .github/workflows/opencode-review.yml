@@ -40,7 +40,7 @@ jobs:
 
       - name: Install OpenCode
         if: steps.config.outputs.enabled == 'true'
-        run: npm install --global --ignore-scripts @opencode/cli@2.6.4
+        run: npm install --global @opencode/cli@2.6.4
 
       - name: Review pull request
         if: steps.config.outputs.enabled == 'true'
