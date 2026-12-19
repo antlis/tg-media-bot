@@ -232,6 +232,14 @@ pub struct Message {
     pub audio: Option<FileRef>,
     pub voice: Option<FileRef>,
     pub document: Option<FileRef>,
+    #[serde(default)]
+    pub forward_origin: Option<Value>,
+    #[serde(default)]
+    pub forward_from_chat: Option<Value>,
+    #[serde(default)]
+    pub forward_from: Option<User>,
+    #[serde(default)]
+    pub forward_sender_name: Option<String>,
 }
 
 impl Message {
@@ -242,6 +250,13 @@ impl Message {
         } else {
             None
         }
+    }
+
+    pub fn is_forwarded(&self) -> bool {
+        self.forward_origin.is_some()
+            || self.forward_from_chat.is_some()
+            || self.forward_from.is_some()
+            || self.forward_sender_name.as_deref().is_some_and(|s| !s.is_empty())
     }
 }
 

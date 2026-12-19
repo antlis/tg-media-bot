@@ -12,6 +12,22 @@ pub enum Kind {
     Audio,
 }
 
+/// Telegram attachment forwarded/sent directly to the bot (no URL involved).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DirectMedia {
+    pub file_id: String,
+    pub kind: Kind,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub performer: String,
+    pub duration: Option<u32>,
+    pub file_name: Option<String>,
+    pub mime_type: Option<String>,
+    pub height: Option<u32>,
+    pub file_size: Option<u64>,
+}
+
 /// A quality choice: what the picker buttons and `/quality` offer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Quality {

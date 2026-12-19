@@ -24,7 +24,7 @@ use crate::plugins::Plugins;
 use crate::state::{CacheEntry, SavedJob, Store};
 use crate::sys;
 use crate::telegram::{self, Bot, Media, MediaKind, Message, Source, TgError, User};
-use crate::types::{Kind, Quality, Stage};
+use crate::types::{DirectMedia, Kind, Quality, Stage};
 use crate::util::{self, html_escape};
 use crate::ytdlp::{self, DlError, Fetched, Hint, Outcome, Probed, Reject};
 
@@ -42,6 +42,7 @@ pub struct Job {
     pub chat_id: i64,
     pub thread_id: Option<i64>,
     pub url: String,
+    pub direct: Option<DirectMedia>,
     pub quality: Quality,
     pub lang: Lang,
     pub minimal: bool,
@@ -96,6 +97,7 @@ pub struct Request {
     pub thread_id: Option<i64>,
     pub user_id: i64,
     pub url: String,
+    pub direct: Option<DirectMedia>,
     pub quality: Quality,
     pub lang: Lang,
     /// Message to turn into this job's status (the quality question).
@@ -258,8 +260,12 @@ fn is_transient(err: &JobError) -> bool {
 }
 
 fn build_caption(title: &str, url: &str) -> String {
-    let escaped_url = html_escape(url);
     let title = title.trim();
+    if url.trim().is_empty() {
+        let escaped = html_escape(title);
+        return util::truncate_chars(&escaped, CAPTION_MAX).to_string();
+    }
+    let escaped_url = html_escape(url);
     if title.is_empty() {
         let mut res = String::with_capacity(escaped_url.len() + 14);
         res.push_str("<code>");
@@ -299,18 +305,25 @@ pub fn render_status(job: &Job) -> String {
     use std::fmt::Write;
     let t = job.lang.t();
     let stage = job.stage.borrow().clone();
+    let url = job.url.trim();
     let mut text = String::with_capacity(384);
     let _ = write!(text, "<b>{}</b> · {}", stage_label(t, &stage), job.quality.label(t));
     if let Some(title) = job.title() {
         if !title.trim().is_empty() {
-            let _ = write!(text, "\n🎬 <a href=\"{}\"><b>{}</b></a>", html_escape(&job.url), html_escape(&title));
+            if url.is_empty() {
+                let _ = write!(text, "\n🎬 <b>{}</b>", html_escape(&title));
+            } else {
+                let _ = write!(text, "\n🎬 <a href=\"{}\"><b>{}</b></a>", html_escape(url), html_escape(&title));
+            }
         }
+    } else if url.is_empty() {
+        let _ = write!(text, "\n🎬 <b>Telegram media</b>");
     } else {
         let _ = write!(
             text,
             "\n🎬 <a href=\"{}\"><b>{}</b></a>",
-            html_escape(&job.url),
-            html_escape(util::truncate_chars(&job.url, 40))
+            html_escape(url),
+            html_escape(util::truncate_chars(url, 40))
         );
     }
     let bar = |dest: &mut String, pct: f32| {
@@ -345,8 +358,11 @@ pub fn render_status(job: &Job) -> String {
         }
         _ => {}
     }
-    let _ =
-        write!(text, "\n<code>{}</code> · <code>{}</code>", html_escape(util::truncate_chars(&job.url, 80)), job.id);
+    if url.is_empty() {
+        let _ = write!(text, "\n<code>{}</code>", job.id);
+    } else {
+        let _ = write!(text, "\n<code>{}</code> · <code>{}</code>", html_escape(util::truncate_chars(url, 80)), job.id);
+    }
     text
 }
 
@@ -396,7 +412,11 @@ fn error_text(t: &Strings, cfg: &Config, err: &JobError, url: &str) -> String {
         }
     };
     // With a long queue the error must say which link it is about.
-    format!("{}\n<code>{}</code>\n\n{body}", title, html_escape(util::truncate_chars(url, 120)))
+    if url.trim().is_empty() {
+        format!("{title}\n\n{body}")
+    } else {
+        format!("{}\n<code>{}</code>\n\n{body}", title, html_escape(util::truncate_chars(url, 120)))
+    }
 }
 
 fn hint_text(t: &Strings, hint: Hint) -> &'static str {
@@ -569,13 +589,17 @@ impl App {
 
     /// Validate and queue a download.
     pub fn enqueue(self: &Arc<Self>, req: Request) -> Result<Arc<Job>, Refusal> {
-        if !util::is_valid_url(&req.url) {
-            return Err(Refusal::InvalidUrl);
-        }
-        if self.cfg.block_private && util::is_private_url(&req.url) {
-            return Err(Refusal::PrivateUrl);
-        }
-        let video_key = cachekey::video_key(&req.url);
+        let video_key = if let Some(direct) = &req.direct {
+            format!("tgfile:{}", direct.file_id)
+        } else {
+            if !util::is_valid_url(&req.url) {
+                return Err(Refusal::InvalidUrl);
+            }
+            if self.cfg.block_private && util::is_private_url(&req.url) {
+                return Err(Refusal::PrivateUrl);
+            }
+            cachekey::video_key(&req.url)
+        };
         let key = request_key(&video_key, req.quality);
         let minimal = self.store.minimal(req.chat_id);
 
@@ -596,9 +620,13 @@ impl App {
         }
         let (stage, _) = watch::channel(Stage::Queued);
         let cached_meta = self.store.find_cached_meta(&[key.clone(), video_key.clone()]);
-        let cached_title = cached_meta.as_ref().map(|(t, _)| t.clone()).filter(|t| !t.trim().is_empty());
+        let cached_title = cached_meta
+            .as_ref()
+            .map(|(t, _)| t.clone())
+            .filter(|t| !t.trim().is_empty())
+            .or_else(|| req.direct.as_ref().map(|d| d.title.clone()).filter(|t| !t.trim().is_empty()));
         let mut cached_thumb = cached_meta.and_then(|(_, th)| th);
-        if cached_thumb.is_none() {
+        if cached_thumb.is_none() && req.direct.is_none() {
             cached_thumb = crate::meta::quick_thumb(&req.url);
         }
         let job = Arc::new(Job {
@@ -608,6 +636,7 @@ impl App {
             chat_id: req.chat_id,
             thread_id: req.thread_id,
             url: req.url.clone(),
+            direct: req.direct.clone(),
             quality: req.quality,
             lang: req.lang,
             minimal,
@@ -626,7 +655,7 @@ impl App {
             job.user_id,
             job.chat_id,
             job.quality.code(),
-            job.url
+            if job.direct.is_some() { "<telegram>" } else { job.url.as_str() }
         );
         // Registered before the task exists, so even an instant cache hit
         // finds (and removes) its own entry.
@@ -637,6 +666,7 @@ impl App {
             chat_id: req.chat_id,
             thread_id: req.thread_id,
             url: req.url.clone(),
+            direct: req.direct.clone(),
             quality: req.quality.code(),
             lang: req.lang,
             status_msg,
@@ -648,7 +678,10 @@ impl App {
         if let Some(entry) = jobs.get_mut(&id) {
             entry.abort = Some(handle.abort_handle());
         }
-        if telegram::parse_private_link(&req.url).is_none() && (cached_title.is_none() || job.thumb_url().is_none()) {
+        if req.direct.is_none()
+            && telegram::parse_private_link(&req.url).is_none()
+            && (cached_title.is_none() || job.thumb_url().is_none())
+        {
             let app = self.clone();
             let job_arc = job.clone();
             let url = req.url.clone();
@@ -749,6 +782,7 @@ impl App {
                 thread_id: saved.thread_id,
                 user_id: saved.user_id,
                 url: saved.url,
+                direct: saved.direct,
                 quality,
                 lang: saved.lang,
                 status_msg: saved.status_msg,
@@ -1151,6 +1185,13 @@ impl App {
         }
         tokio::fs::create_dir_all(dir).await.map_err(|e| JobError::Dl(DlError::Internal(e.to_string())))?;
 
+        if let Some(direct) = &job.direct {
+            let fetched = self.fetch_direct(job, direct, dir).await.map_err(JobError::Dl)?;
+            job.set_title(&fetched.title);
+            let ready = media::prepare(&self.cfg, fetched, &job.stage).await;
+            drop(dl_slot);
+            return self.deliver_ready(job, ready).await;
+        }
         if let Some(link) = telegram::parse_private_link(&job.url) {
             let fetched = self.fetch_telegram(job, link, dir).await.map_err(JobError::Dl)?;
             job.set_title(&fetched.title);
@@ -1259,7 +1300,6 @@ impl App {
             log::warn!("could not delete temporary Telegram copy {copied_id}: {e}");
         }
         let (file, source_kind) = telegram_media(&copied).ok_or(DlError::Rejected(Reject::NoMedia))?;
-        let kind = if source_kind == Kind::Audio { Kind::Audio } else { job.quality.kind() };
         let title = file
             .title
             .clone()
@@ -1267,16 +1307,31 @@ impl App {
             .or_else(|| copied.caption.clone().filter(|s| !s.trim().is_empty()))
             .or_else(|| file.file_name.as_deref().map(telegram::file_stem).filter(|s| !s.trim().is_empty()))
             .unwrap_or_else(|| "Telegram media".to_string());
-        let performer = file.performer.clone().unwrap_or_default();
-        let duration = file.duration.unwrap_or(0) as f64;
-        let height = file.height;
-        let file_size_hint = file.file_size;
+        let media = DirectMedia {
+            file_id: file.file_id.clone(),
+            kind: if source_kind == Kind::Audio { Kind::Audio } else { Kind::Video },
+            title,
+            performer: file.performer.clone().unwrap_or_default(),
+            duration: file.duration,
+            file_name: file.file_name.clone(),
+            mime_type: file.mime_type.clone(),
+            height: file.height,
+            file_size: file.file_size,
+        };
+        self.fetch_direct(job, &media, dir).await
+    }
+
+    async fn fetch_direct(&self, job: &Job, media: &DirectMedia, dir: &Path) -> Result<Fetched, DlError> {
+        job.stage.send_replace(Stage::Probing);
+        let kind = if media.kind == Kind::Audio { Kind::Audio } else { job.quality.kind() };
+        let title = if media.title.trim().is_empty() { "Telegram media".to_string() } else { media.title.clone() };
+        let duration = media.duration.unwrap_or(0) as f64;
         let timeout = Duration::from_secs(self.cfg.download_timeout.max(60));
         let tg_file =
-            self.bot.get_file(&file.file_id, timeout).await.map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
+            self.bot.get_file(&media.file_id, timeout).await.map_err(|e| DlError::Failed(format!("telegram: {e}")))?;
         let file_path =
             tg_file.file_path.clone().ok_or_else(|| DlError::Failed("telegram: file path missing".into()))?;
-        let ext = telegram::media_extension(&file_path, file.file_name.as_deref(), file.mime_type.as_deref(), kind);
+        let ext = telegram::media_extension(&file_path, media.file_name.as_deref(), media.mime_type.as_deref(), kind);
         let dest = dir.join(format!("media.{ext}"));
         job.stage.send_replace(Stage::Downloading { pct: None, speed: None, eta: None });
         let downloaded = if let Some(src) =
@@ -1297,7 +1352,7 @@ impl App {
             let mut last = started;
             let stage = &job.stage;
             self.bot
-                .download_file(&file_path, &dest, timeout, tg_file.file_size.or(file_size_hint), |written, total| {
+                .download_file(&file_path, &dest, timeout, tg_file.file_size.or(media.file_size), |written, total| {
                     if last.elapsed() >= Duration::from_millis(500) {
                         last = Instant::now();
                         let elapsed = started.elapsed().as_secs_f64().max(0.001);
@@ -1322,11 +1377,33 @@ impl App {
             path: dest,
             thumb: None,
             title,
-            performer,
+            performer: media.performer.clone(),
             duration,
-            probed: Probed { video_key: None, kind, height },
+            probed: Probed { video_key: None, kind, height: media.height },
         })
     }
+}
+
+/// Turn an incoming media message (e.g. a forwarded audio/video) into a job source.
+pub fn direct_media(msg: &Message) -> Option<DirectMedia> {
+    let (file, source_kind) = telegram_media(msg)?;
+    let title = file
+        .title
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| file.file_name.as_deref().map(telegram::file_stem).filter(|s| !s.trim().is_empty()))
+        .unwrap_or_else(|| "Telegram media".to_string());
+    Some(DirectMedia {
+        file_id: file.file_id.clone(),
+        kind: if source_kind == Kind::Audio { Kind::Audio } else { Kind::Video },
+        title,
+        performer: file.performer.clone().unwrap_or_default(),
+        duration: file.duration,
+        file_name: file.file_name.clone(),
+        mime_type: file.mime_type.clone(),
+        height: file.height,
+        file_size: file.file_size,
+    })
 }
 
 fn telegram_media(msg: &Message) -> Option<(&telegram::FileRef, Kind)> {
@@ -1455,7 +1532,9 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
                     _ => false,
                 };
 
-            let markup = if is_size_error {
+            let markup = if job.direct.is_some() {
+                None
+            } else if is_size_error {
                 let token = app.stash_urls(job.user_id, vec![job.url.clone()], job.user_msg_id);
                 lower_quality_keyboard(job.lang.t(), &token, job.quality, app.cfg.max_height)
             } else if is_transient(&err) {
@@ -1510,6 +1589,7 @@ mod tests {
             "A &amp; B\n\n<code>https://x.com/?a=1&amp;b=2</code>"
         );
         assert_eq!(build_caption("  ", "https://x.com"), "<code>https://x.com</code>");
+        assert_eq!(build_caption("Song & Dance", ""), "Song &amp; Dance");
         let long = "я".repeat(5000);
         let c = build_caption(&long, "https://x.com/v");
         let visible = c.replace("<code>", "").replace("</code>", "");
@@ -1549,6 +1629,46 @@ mod tests {
         assert!(text.contains("&lt;path&gt;") && !text.contains("/home/lad") && !text.contains("Black Cat"));
     }
 
+    #[test]
+    fn direct_media_uses_attachment_not_caption_link() {
+        let msg: Message = serde_json::from_value(serde_json::json!({
+            "message_id": 10,
+            "chat": { "id": -1003753620582_i64, "type": "supergroup" },
+            "caption": "https://t.me/musicworldcom",
+            "audio": {
+                "file_id": "audio-id",
+                "duration": 321,
+                "title": "Track",
+                "performer": "Artist",
+                "file_name": "track.m4a",
+                "mime_type": "audio/mp4"
+            },
+            "forward_origin": { "type": "channel" }
+        }))
+        .unwrap();
+        assert!(msg.is_forwarded());
+        let media = direct_media(&msg).expect("audio attachment");
+        assert_eq!(media.kind, Kind::Audio);
+        assert_eq!(media.file_id, "audio-id");
+        assert_eq!(media.title, "Track");
+        assert_eq!(media.performer, "Artist");
+        assert_eq!(media.duration, Some(321));
+        assert_eq!(build_caption(&media.title, ""), "Track");
+
+        let mut j = job("https://x.com/v", Quality::Audio);
+        j.url.clear();
+        j.set_title("Track");
+        let status = render_status(&j);
+        assert!(status.contains("🎬 <b>Track</b>") && !status.contains("href=") && !status.contains("Telegram media"));
+        let err_out = error_text(
+            Lang::En.t(),
+            &Config::from_env(&crate::config::Env::from_pairs(&[("BOT_TOKEN", "1:x")])).unwrap(),
+            &JobError::NoSpace,
+            "",
+        );
+        assert!(!err_out.contains("http"));
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn local_api_upload_files_are_world_readable() {
@@ -1570,6 +1690,7 @@ mod tests {
             chat_id: 1,
             thread_id: None,
             url: url.into(),
+            direct: None,
             quality,
             lang: Lang::En,
             minimal: false,

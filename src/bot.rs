@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::app::{stage_label, App, Cancel, Refusal, Request};
+use crate::app::{direct_media, stage_label, App, Cancel, Refusal, Request};
 use crate::cachekey;
 use crate::i18n::{fill, Lang, Strings, LANG_PROMPT};
 use crate::sys;
 use crate::telegram::{CallbackQuery, Message, Update, User};
-use crate::types::{Quality, Stage};
+use crate::types::{Kind, Quality, Stage};
 use crate::util;
 
 /// Links taken from one message.
@@ -95,13 +95,18 @@ fn status_menu(app: &App, user_id: i64, lang: Lang) -> (String, Value) {
             }
             _ => format!("  🎬 <i>{}</i>\n", t.st_title_pending),
         };
+        let url_label = if job.url.trim().is_empty() {
+            "Telegram".to_string()
+        } else {
+            util::html_escape(util::truncate_chars(&job.url, 70))
+        };
         text.push_str(&format!(
             "\n\n• <code>{}</code> {} · {}\n{}  🔗 {}",
             job.id,
             stage_label(t, &stage),
             job.quality.label(t),
             title_line,
-            util::html_escape(util::truncate_chars(&job.url, 70))
+            url_label
         ));
 
         let btn_label = match job.title() {
@@ -303,6 +308,7 @@ async fn enqueue_all(
             thread_id: ctx.thread,
             user_id: ctx.user,
             url,
+            direct: None,
             quality,
             lang: ctx.lang,
             status_msg: None,
@@ -413,6 +419,30 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
     }
 
     let addressed = is_addressed(&msg, &text, app.bot.id, &app.bot.username);
+    if let Some(media) = direct_media(&msg) {
+        if !msg.chat.is_group() || addressed || msg.is_forwarded() {
+            let quality = if media.kind == Kind::Audio { Quality::Audio } else { Quality::Max };
+            let req = Request {
+                chat_id: ctx.chat,
+                thread_id: ctx.thread,
+                user_id: ctx.user,
+                url: String::new(),
+                direct: Some(media),
+                quality,
+                lang: ctx.lang,
+                status_msg: None,
+                user_msg_id: Some(msg.message_id),
+            };
+            match app.enqueue(req) {
+                Ok(_) => {}
+                Err(r) => {
+                    let text = r.text(t, app.cfg.user_queue, app.cfg.max_queue);
+                    app.say(ctx.chat, ctx.thread, &text, None).await;
+                }
+            }
+            return;
+        }
+    }
     let urls = urls_of(&msg, &text, &app.cfg.allowed_domains, msg.chat.is_group() && !addressed);
     if urls.is_empty() {
         if addressed && msg.text.is_some() {
@@ -842,6 +872,7 @@ mod tests {
             thread_id: None,
             user_id: 42,
             url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ".into(),
+            direct: None,
             quality: Quality::Max,
             lang: Lang::Ru,
             status_msg: None,

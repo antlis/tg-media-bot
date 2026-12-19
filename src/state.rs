@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::cachekey;
 use crate::i18n::Lang;
-use crate::types::Quality;
+use crate::types::{DirectMedia, Quality};
 
 /// Upper bound on cache keys; the oldest tenth is dropped when exceeded.
 /// An entry is ~200 bytes, so this is a few MB at most.
@@ -61,6 +61,8 @@ pub struct SavedJob {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<i64>,
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct: Option<DirectMedia>,
     pub quality: String,
     pub lang: Lang,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -607,6 +609,7 @@ mod tests {
             chat_id: 200,
             thread_id: None,
             url: "https://example.com/video".into(),
+            direct: None,
             quality: "720".into(),
             lang: Lang::En,
             status_msg: Some(300),
