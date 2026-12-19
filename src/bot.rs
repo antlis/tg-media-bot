@@ -210,6 +210,33 @@ fn direct_media_allowed(msg: &Message, addressed: bool) -> bool {
     !msg.chat.is_group() || addressed
 }
 
+/// Track links that are inherently audio-only and should skip the quality picker.
+fn is_audio_only_link(url: &str) -> bool {
+    let Some(host) = util::host_of(url) else { return false };
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let raw_path = rest.split_once('/').map(|(_, p)| p).unwrap_or("");
+    let path = raw_path.split(['?', '#']).next().unwrap_or(raw_path);
+    match host.as_str() {
+        "open.spotify.com" => {
+            let path = path.strip_prefix("intl-").and_then(|p| p.split_once('/').map(|(_, rest)| rest)).unwrap_or(path);
+            path.strip_prefix("track/").is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        }
+        "vk.com" | "vk.ru" | "m.vk.com" | "m.vk.ru" | "new.vk.com" | "new.vk.ru" => {
+            let Some(id) = path.strip_prefix("audio") else { return false };
+            let mut parts = id.split('_');
+            matches!(
+                (parts.next(), parts.next(), parts.next(), parts.next()),
+                (Some(owner), Some(audio), _, None)
+                    if !owner.is_empty()
+                        && owner.chars().all(|c| c == '-' || c.is_ascii_digit())
+                        && !audio.is_empty()
+                        && audio.chars().all(|c| c.is_ascii_digit())
+            )
+        }
+        _ => false,
+    }
+}
+
 fn urls_of(msg: &Message, text: &str, allowed: &[String], filter: bool) -> Vec<String> {
     let mut urls = util::extract_urls(text, MAX_LINKS_PER_MESSAGE);
     for e in msg.entities.iter().chain(&msg.caption_entities) {
@@ -512,6 +539,10 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
     if room == 0 {
         let text = Refusal::UserQueueFull.text(t, app.cfg.user_queue, app.cfg.user_queue);
         app.say(ctx.chat, ctx.thread, &text, None).await;
+        return;
+    }
+    if urls.iter().all(|u| is_audio_only_link(u)) {
+        enqueue_all(app, &ctx, urls, Quality::Audio, None, Some(msg.message_id)).await;
         return;
     }
     match app.store.default_quality(user.id) {
@@ -924,6 +955,17 @@ mod tests {
         assert!(is_addressed(&private, "", 99, "mybot"));
         assert!(!ignore_forwarded_group(&private, false));
         assert!(direct_media_allowed(&private, false));
+    }
+
+    #[test]
+    fn audio_only_links_skip_picker() {
+        assert!(is_audio_only_link("https://open.spotify.com/track/2fxNkT1PUocRFT2BwyRolp?si=22f71350aac34ed3"));
+        assert!(is_audio_only_link("https://open.spotify.com/intl-en/track/2fxNkT1PUocRFT2BwyRolp"));
+        assert!(is_audio_only_link("https://vk.ru/audio2000366801_456245076_9f6652efec8f6f7b53"));
+        assert!(is_audio_only_link("https://vk.com/audio-2001_2"));
+        assert!(!is_audio_only_link("https://open.spotify.com/album/abc"));
+        assert!(!is_audio_only_link("https://vk.com/video2001_2"));
+        assert!(!is_audio_only_link("https://youtu.be/abc"));
     }
 
     #[test]

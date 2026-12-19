@@ -258,6 +258,7 @@ This repo ships two plugins in `plugins/`:
 
 - `vk_audio.py` resolves `vk.ru/audio...` and `vk.com/audio...` links via VK's web API. VK audio requires a logged-in session: provide VK cookies in `COOKIES_FILE` (or `VK_COOKIES_FILE`), or enable `USE_BROWSER_COOKIES=true` with `BROWSER_NAME=firefox` to read them from Firefox.
 - `spotify.py` resolves `open.spotify.com/track/...` links by looking up the track title on YouTube via `yt-dlp`.
+- Audio-only Spotify track and VK audio links download straight as audio without showing the quality picker.
 
 ---
 
