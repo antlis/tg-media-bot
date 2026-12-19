@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>tg-media-bot — self-hosted Telegram media downloader</title>
-<meta name="description" content="A lightweight, self-hosted Telegram bot that downloads media from 1000+ platforms with yt-dlp and sends it back to you. Pure utility — no AI, no tracking." />
+<meta name="description" content="A lightweight, self-hosted Telegram bot that downloads media from 1000+ platforms with yt-dlp and accepts forwarded Telegram photos, videos, audio and documents. Pure utility — no AI, no tracking." />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📥</text></svg>" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -708,8 +708,8 @@
 
 <main>
   <section class="hero">
-    <h1>Send a link. Get the file back.</h1>
-    <p>A fast, lightweight Telegram bot written in <strong>Rust</strong> that downloads media from <strong>1000+ platforms</strong> with yt-dlp and sends it straight back to your chat. Pure utility — idles at ~4.5 MB RAM, runs on your own box.</p>
+    <h1>Send a link or forward media. Get the file back.</h1>
+    <p>A fast, lightweight Telegram bot written in <strong>Rust</strong> that downloads media from <strong>1000+ platforms</strong> with yt-dlp — and accepts Telegram photos, videos, audio and documents forwarded straight to it — then sends the result back to your chat. Pure utility — idles at ~4.5 MB RAM, runs on your own box.</p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="https://t.me/yt_dlp_media_bot">Open in Telegram</a>
       <a class="btn btn-secondary" href="https://github.com/antlis/tg-media-bot">View on GitHub</a>
@@ -730,7 +730,7 @@
     <div class="highlight-grid" aria-label="Key details">
       <div class="item">
         <span class="label">Platforms</span>
-        <span class="value">1000+ — YouTube, TikTok, SoundCloud, Instagram, Reddit, Telegram, and more</span>
+        <span class="value">1000+ — YouTube, TikTok, SoundCloud, Instagram, Reddit, Telegram links &amp; forwarded media, and more</span>
       </div>
       <div class="item">
         <span class="label">Upload limit</span>
@@ -752,7 +752,7 @@
       <div class="card">
         <span class="ico">🌐</span>
         <h3>1000+ platforms</h3>
-        <p>YouTube, SoundCloud, TikTok, Instagram, Reddit, Twitch, Vimeo, X — anything yt-dlp supports. Drop in a <code>cookies.txt</code> for authenticated sources.</p>
+        <p>YouTube, SoundCloud, TikTok, Instagram, Reddit, Twitch, Vimeo, X — anything yt-dlp supports, plus public and private Telegram post links. Drop in a <code>cookies.txt</code> for authenticated sources.</p>
       </div>
       <div class="card">
         <span class="ico">📦</span>
@@ -762,7 +762,12 @@
       <div class="card">
         <span class="ico">🎵</span>
         <h3>Quality picker + tagged audio</h3>
-        <p>Interactive quality buttons on every link (max, 1080p, 720p, 480p, 360p, or audio-only) — pin a default with <code>/quality</code>. Audio arrives as a clean MP3 with embedded cover art and tags.</p>
+        <p>Interactive quality buttons on every link (max, 1080p, 720p, 480p, 360p, or audio-only) and forwarded video/audio (best quality or audio-only) — pin a default for links with <code>/quality</code>. Audio arrives as a clean MP3 with embedded cover art and tags.</p>
+      </div>
+      <div class="card">
+        <span class="ico">📎</span>
+        <h3>Send media directly</h3>
+        <p>Forward or send photos, videos, audio, voice messages and documents straight to the bot — no link needed. Photos download immediately; videos and audio offer best quality or audio-only.</p>
       </div>
       <div class="card">
         <span class="ico">🚀</span>
@@ -787,7 +792,7 @@
       <div class="card">
         <span class="ico">🧹</span>
         <h3>Cleans up after itself</h3>
-        <p>Status messages, quality menus and the original link message are deleted after a successful upload — the source link and title stay in the file caption.</p>
+        <p>Status messages, quality menus and the original link message are deleted after a successful upload — the source link and title stay in the file caption. Minimal mode drops statuses, captions and picker titles; generic attachment names are omitted.</p>
       </div>
     </div>
   </section>
@@ -819,7 +824,7 @@
           <h3>Run</h3>
 <pre><span class="p">docker</span> compose up -d
 <span class="p">docker</span> compose logs -f bot</pre>
-          <p class="note">Pulls the prebuilt <code>ghcr.io/antlis/tg-media-bot</code> image — no local build. Then message your bot a URL. That's it.</p>
+          <p class="note">Pulls the prebuilt <code>ghcr.io/antlis/tg-media-bot</code> image — no local build. Then send your bot a URL, or forward/send a Telegram photo, video or audio file. That's it.</p>
         </div>
       </div>
     </div>
@@ -834,18 +839,19 @@
     <div class="section-header">
       <h2>Commands</h2>
     </div>
-    <p class="lead">Send any media link and the bot offers a quality choice, then queues the download.</p>
+    <p class="lead">Send a media link or forward an attachment and the bot offers a quality choice, then queues the download. Private <code>t.me/c/...</code> links need the bot to be a chat member and the message to still exist.</p>
     <table>
       <thead><tr><th>Command</th><th>What it does</th></tr></thead>
       <tbody>
         <tr><td><em>any media link</em></td><td>Quality picker appears (max, 1080p, 720p, 480p, 360p, or audio) and the download is queued</td></tr>
+        <tr><td><em>forwarded/sent media</em></td><td>Photos download immediately; videos, audio, voice messages and documents offer best quality or audio-only</td></tr>
         <tr><td><code>/start</code>, <code>/lang</code></td><td>Pick the interface language (RU, UK, EN, ES)</td></tr>
         <tr><td><code>/quality</code></td><td>Pin a default quality (or go back to asking per message)</td></tr>
         <tr><td><code>/formats &lt;url&gt;</code></td><td>Force a quality choice, even if a default is saved</td></tr>
         <tr><td><code>/status</code></td><td>Your queue state and active download IDs</td></tr>
         <tr><td><code>/cancel &lt;id&gt;</code> / <code>/cancel all</code></td><td>Cancel one download or your whole queue</td></tr>
         <tr><td><code>/clear [n]</code></td><td>Delete the bot's last <code>n</code> messages in the chat (default 100)</td></tr>
-        <tr><td><code>/minimal on|off</code></td><td>Minimalist mode — no progress statuses or verbose captions</td></tr>
+        <tr><td><code>/minimal on|off</code></td><td>Minimalist mode — no progress statuses, verbose captions or picker titles</td></tr>
         <tr><td><code>/topic lock|unlock|status</code></td><td>Restrict the bot to one forum topic in a supergroup</td></tr>
         <tr><td><code>/stats</code>, <code>/admin</code></td><td>CPU, memory, disk and queue monitoring <em>(admins only)</em></td></tr>
       </tbody>

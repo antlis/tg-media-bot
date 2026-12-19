@@ -9,7 +9,7 @@
 
 ![Demo](assets/demo.gif)
 
-A fast, lightweight and reliable self-hosted Telegram bot written in **Rust** that downloads video and audio from social networks and video hosting sites and sends it straight back into the chat.
+A fast, lightweight and reliable self-hosted Telegram bot written in **Rust** that downloads video and audio from social networks and video hosting sites, also accepts Telegram attachments forwarded or sent directly to it, and sends the result straight back into the chat.
 
 The bot is built for maximum performance and minimal resource use: it idles at around **4.5 MB RAM**, strictly supervises child processes, protects the server from overload and OOM, and supports sending files up to **2 GB per message** — larger media is split into parts automatically.
 
@@ -19,7 +19,8 @@ The bot is built for maximum performance and minimal resource use: it idles at a
 
 - ⚡ **High speed, low memory** — Rust core with an async runtime. The bot stays stable even on the cheapest VPS plans.
 - 📦 **Files up to 2 GB per message** — a bundled local Telegram Bot API server bypasses the standard 50 MB limit; larger videos and audio are split into parts and sent as separate messages.
-- 🎯 **Quality picker** — interactive buttons whenever you send a link (max, 1080p, 720p, 480p, 360p, or audio-only; set `MAX_HEIGHT=1440` for 2K). Pin a default with `/quality`.
+- 🎯 **Quality picker** — interactive buttons for links (max, 1080p, 720p, 480p, 360p, or audio-only; set `MAX_HEIGHT=1440` for 2K) and forwarded video/audio (best quality or audio-only). Forwarded photos download immediately. Pin a default for links with `/quality`.
+- 📎 **Direct Telegram forwarding** — send or forward a photo, video, audio file, voice message or document straight to the bot (in a DM, or in a group when forwarded, addressed, or replied to). No link is needed; generic/opaque attachment names are omitted from captions.
 - 🚀 **Smart cache (instant delivery)** — previously downloaded media is resent instantly by `file_id`, with no re-download. Links are normalized (YouTube Shorts, X/Twitter posts, …) so duplicates are detected before a download even starts.
 - 🧹 **Clean chat** — service messages ("Downloading…"), the quality menu and the original link message are deleted after a successful upload; the source link and title stay in the file caption.
 - 👥 **Fair queueing** — a personal queue per user, so one spammer can't lock everyone else out.
@@ -37,7 +38,7 @@ Thanks to the `yt-dlp` engine the bot supports **1000+ services**, including:
 - **Instagram** (Reels, posts, stories)
 - **X (Twitter)** (video and GIFs)
 - **Reddit** (video with sound)
-- **Telegram** (public post links, plus private `t.me/c/...` links for chats the bot belongs to)
+- **Telegram** (public post links, private `t.me/c/...` links for chats the bot belongs to, and media forwarded directly to the bot — private links require the bot to be a member and the message to still exist)
 - **VK & Rutube**
 - **Twitch** (clips and VODs)
 - **Vimeo, SoundCloud, Pinterest** and many more
@@ -181,6 +182,7 @@ nix run github:antlis/tg-media-bot   # flakes pin nixpkgs; `nix flake update` bu
 | Command | Description |
 |---|---|
 | *a media link* | The bot offers a quality choice and queues the download |
+| *a forwarded or sent attachment* | Photos are downloaded immediately; video, audio, voice messages and documents offer best quality or audio-only |
 | `/start`, `/lang` | Pick the interface language (RU, UK, EN, ES) |
 | `/help` | Overview of features and the server's current limits |
 | `/quality` | Pin a default quality (or go back to asking per message) |
@@ -188,7 +190,7 @@ nix run github:antlis/tg-media-bot   # flakes pin nixpkgs; `nix flake update` bu
 | `/status` | Your queue state and active download IDs |
 | `/cancel [id]` / `/cancel all` | Cancel one download or your whole queue |
 | `/clear [n]` | Delete the bot's last `n` messages in the chat (default 100) |
-| `/minimal on\|off` | Minimalist mode (no progress statuses or verbose captions) |
+| `/minimal on\|off` | Minimalist mode (no progress statuses, verbose captions or titles in the quality picker) |
 | `/topic lock\|unlock\|status` | Restrict the bot to one forum topic in a supergroup |
 | `/stats`, `/admin` | CPU, memory, disk and queue monitoring *(admins only)* |
 | `/cleancache` | Force-clear the saved `file_id` cache *(admins only)* |
@@ -196,7 +198,7 @@ nix run github:antlis/tg-media-bot   # flakes pin nixpkgs; `nix flake update` bu
 
 ### Groups
 
-When an allowed user (`ALLOWED_USERS`) messages the bot in a group, the group is activated and all its members can use the bot. So the bot reacts to plain links without an `@` mention, turn off **Group Privacy** in the bot's settings via [@BotFather](https://t.me/BotFather).
+When an allowed user (`ALLOWED_USERS`) messages the bot in a group, the group is activated and all its members can use the bot. So the bot reacts to plain links without an `@` mention, turn off **Group Privacy** in the bot's settings via [@BotFather](https://t.me/BotFather). Forwarded media in groups is handled automatically; media sent directly in a group needs a reply to the bot or an `@` mention.
 
 ---
 

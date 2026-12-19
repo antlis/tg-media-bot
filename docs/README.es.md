@@ -19,7 +19,8 @@ El bot está diseñado para el máximo rendimiento y el mínimo consumo de recur
 
 - ⚡ **Alta velocidad, bajo consumo de memoria** — núcleo en Rust con runtime asíncrono. El bot se mantiene estable incluso en los VPS más baratos.
 - 📦 **Archivos de hasta 2 GB por mensaje** — un servidor local de Telegram Bot API integrado evita el límite estándar de 50 MB; los vídeos y audios más grandes se dividen en partes y se envían como mensajes separados.
-- 🎯 **Selector de calidad** — botones interactivos al enviar un enlace (máximo, 1080p, 720p, 480p, 360p o solo audio). Fija una opción por defecto con `/quality`.
+- 🎯 **Selector de calidad** — botones interactivos para enlaces (máximo, 1080p, 720p, 480p, 360p o solo audio) y medios reenviados (mejor calidad o solo audio). Las fotos reenviadas se descargan al instante. Fija una opción por defecto para enlaces con `/quality`.
+- 📎 **Reenvío directo de Telegram** — envía o reenvía al bot una foto, vídeo, audio, nota de voz o documento (en privado o, en un grupo, al reenviar, dirigirte al bot o responderle). No hace falta enlace; los nombres técnicos o poco informativos de los adjuntos no aparecen en las descripciones.
 - 🚀 **Caché inteligente (entrega instantánea)** — los medios descargados antes se reenvían al instante por `file_id`, sin redescargar. Los enlaces se normalizan (YouTube Shorts, publicaciones de X/Twitter, …) y los duplicados se detectan antes de iniciar la descarga.
 - 🧹 **Chat limpio** — los mensajes de servicio («Descargando…»), el menú de calidad y el mensaje original con el enlace se eliminan tras un envío correcto; el enlace de origen y el título quedan en la descripción del archivo.
 - 👥 **Cola justa** — una cola personal por usuario, para que un spammer no bloquee al resto.
@@ -37,7 +38,7 @@ Gracias al motor `yt-dlp` el bot soporta **más de 1000 servicios**, incluidos:
 - **Instagram** (Reels, publicaciones, historias)
 - **X (Twitter)** (vídeo y GIF)
 - **Reddit** (vídeo con sonido)
-- **Telegram** (enlaces públicos a publicaciones y enlaces privados `t.me/c/...` de chats donde está el bot)
+- **Telegram** (enlaces públicos a publicaciones, enlaces privados `t.me/c/...` de chats donde está el bot y medios reenviados directamente al bot — los enlaces privados requieren que el bot sea miembro y que el mensaje siga existiendo)
 - **VK & Rutube**
 - **Twitch** (clips y VOD)
 - **Vimeo, SoundCloud, Pinterest** y muchos más
@@ -180,6 +181,7 @@ nix run github:antlis/tg-media-bot   # los flakes fijan nixpkgs; `nix flake upda
 | Comando | Descripción |
 |---|---|
 | *un enlace de medios* | El bot ofrece elegir calidad y encola la descarga |
+| *un adjunto reenviado o enviado* | Las fotos se descargan al instante; los vídeos, audios, notas de voz y documentos ofrecen mejor calidad o solo audio |
 | `/start`, `/lang` | Elegir idioma de la interfaz (RU, UK, EN, ES) |
 | `/help` | Resumen de funciones y límites actuales del servidor |
 | `/quality` | Fijar una calidad por defecto (o volver a preguntar en cada mensaje) |
@@ -187,7 +189,7 @@ nix run github:antlis/tg-media-bot   # los flakes fijan nixpkgs; `nix flake upda
 | `/status` | Estado de tu cola e IDs de descargas activas |
 | `/cancel [id]` / `/cancel all` | Cancelar una descarga o toda tu cola |
 | `/clear [n]` | Borrar los últimos `n` mensajes del bot en el chat (100 por defecto) |
-| `/minimal on\|off` | Modo minimalista (sin estados de progreso ni descripciones largas) |
+| `/minimal on\|off` | Modo minimalista (sin estados de progreso, descripciones largas ni títulos en el selector de calidad) |
 | `/topic lock\|unlock\|status` | Restringir el bot a un tema del foro en un supergrupo |
 | `/stats`, `/admin` | Monitorización de CPU, memoria, disco y colas *(solo admins)* |
 | `/cleancache` | Forzar el borrado de la caché de `file_id` *(solo admins)* |
@@ -195,7 +197,7 @@ nix run github:antlis/tg-media-bot   # los flakes fijan nixpkgs; `nix flake upda
 
 ### Grupos
 
-Cuando un usuario permitido (`ALLOWED_USERS`) escribe al bot en un grupo, el grupo se activa y todos sus miembros pueden usarlo. Para que el bot reaccione a enlaces sueltos sin `@`, desactiva **Group Privacy** en los ajustes del bot vía [@BotFather](https://t.me/BotFather).
+Cuando un usuario permitido (`ALLOWED_USERS`) escribe al bot en un grupo, el grupo se activa y todos sus miembros pueden usarlo. Para que el bot reaccione a enlaces sueltos sin `@`, desactiva **Group Privacy** en los ajustes del bot vía [@BotFather](https://t.me/BotFather). Los medios reenviados a un grupo se procesan automáticamente; los enviados directamente necesitan una respuesta al bot o una mención con `@`.
 
 ---
 
