@@ -158,7 +158,9 @@ pub const DEFAULT_ALLOWED_DOMAINS: &[&str] = &[
     "bilibili.com",
     "b23.tv",
     "vk.com",
+    "vk.ru",
     "vkvideo.ru",
+    "spotify.com",
 ];
 
 pub fn default_allowed_domains() -> Vec<String> {
@@ -465,6 +467,9 @@ mod tests {
         assert!(!url_allowed("https://example.com/watch?v=1", &allowed));
         assert!(!url_allowed("https://notyoutube.com/x", &allowed));
         assert!(url_allowed("https://anything.example", &[])); // empty = allow all
+        let defaults = default_allowed_domains();
+        assert!(url_allowed("https://vk.ru/audio1_2", &defaults));
+        assert!(url_allowed("https://open.spotify.com/track/abc", &defaults));
     }
     #[test]
     fn redacts_server_paths() {

@@ -39,7 +39,8 @@ Thanks to the `yt-dlp` engine the bot supports **1000+ services**, including:
 - **X (Twitter)** (video and GIFs)
 - **Reddit** (video with sound)
 - **Telegram** (public post links, private `t.me/c/...` links for chats the bot belongs to, and media forwarded directly to the bot — private links require the bot to be a member and the message to still exist)
-- **VK & Rutube**
+- **VK & Rutube** (including VK audio track links via `vk.ru`/`vk.com`)
+- **Spotify** (track links resolved by searching the title on YouTube; DRM-free audio is not available from Spotify itself)
 - **Twitch** (clips and VODs)
 - **Vimeo, SoundCloud, Pinterest** and many more
 
@@ -251,7 +252,12 @@ If you need media from a site `yt-dlp` doesn't support, drop an executable scrip
 
 - A plugin can be written in any language (Python, Bash, Node.js, Go, …).
 - It receives the link as its first CLI argument and prints a direct stream URL or JSON with headers.
-- See [examples/plugin-example.py](examples/plugin-example.py).
+ - See [examples/plugin-example.py](examples/plugin-example.py).
+
+This repo ships two plugins in `plugins/`:
+
+- `vk_audio.py` resolves `vk.ru/audio...` and `vk.com/audio...` links via VK's web API. VK audio requires a logged-in session: provide VK cookies in `COOKIES_FILE` (or `VK_COOKIES_FILE`), or enable `USE_BROWSER_COOKIES=true` with `BROWSER_NAME=firefox` to read them from Firefox.
+- `spotify.py` resolves `open.spotify.com/track/...` links by looking up the track title on YouTube via `yt-dlp`.
 
 ---
 

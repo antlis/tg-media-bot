@@ -4,6 +4,8 @@
 /cookies
 /plugins/*
 !/plugins/.gitkeep
+!/plugins/vk_audio.py
+!/plugins/spotify.py
 
 # Devenv
 .devenv*

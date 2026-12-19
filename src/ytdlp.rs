@@ -750,7 +750,7 @@ pub async fn fetch(
     let mut target = url.to_string();
     let mut net = NetOpts { cookies: cfg.has_cookies(), ..NetOpts::default() };
     if let Some(resolved) = plugins.resolve(cfg, url, false).await {
-        net = resolved.net_opts();
+        net = resolved.net_opts(cfg.has_cookies());
         target = resolved.url;
     }
 
@@ -821,7 +821,7 @@ pub async fn fetch(
             if let Some(resolved) = plugins.resolve(cfg, url, true).await {
                 log::info!("fallback plugin resolved a media URL");
                 let proxy = net.proxy;
-                net = resolved.net_opts();
+                net = resolved.net_opts(cfg.has_cookies());
                 net.proxy = proxy;
                 target = resolved.url;
                 continue;

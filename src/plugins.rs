@@ -30,12 +30,13 @@ pub struct Resolved {
     pub url: String,
     pub referer: Option<String>,
     pub headers: Vec<(String, String)>,
+    pub cookies: bool,
 }
 
 impl Resolved {
-    pub fn net_opts(&self) -> NetOpts {
+    pub fn net_opts(&self, has_cookies: bool) -> NetOpts {
         NetOpts {
-            cookies: false,
+            cookies: self.cookies && has_cookies,
             proxy: false,
             force_ipv4: false,
             referer: self.referer.clone(),
@@ -123,6 +124,8 @@ struct JsonOut {
     referer: Option<String>,
     #[serde(default)]
     headers: serde_json::Map<String, Value>,
+    #[serde(default)]
+    cookies: bool,
 }
 
 fn acceptable(url: &str) -> bool {
@@ -143,12 +146,12 @@ pub fn parse_output(stdout: &str, page_url: &str) -> Option<Resolved> {
             .filter_map(|(k, v)| v.as_str().map(|v| (k, v.to_string())))
             .filter(|(k, v)| !k.contains([':', '\n']) && !v.contains('\n'))
             .collect();
-        Resolved { url: j.url, referer: j.referer, headers }
+        Resolved { url: j.url, referer: j.referer, headers, cookies: j.cookies }
     } else {
         let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
         let url = lines.next()?.to_string();
         let referer = lines.next().map(str::to_string);
-        Resolved { url, referer, headers: Vec::new() }
+        Resolved { url, referer, headers: Vec::new(), cookies: false }
     };
     if !acceptable(&resolved.url) {
         return None;
@@ -177,9 +180,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.headers, vec![("Origin".to_string(), "https://site.com".to_string())]);
-        assert!(r.net_opts().referer.is_some() && !r.net_opts().file_urls);
+        assert!(r.net_opts(true).referer.is_some() && !r.net_opts(true).file_urls);
 
-        assert!(parse_output("file:///data/tmp/x.m3u8", page).unwrap().net_opts().file_urls);
+        let r = parse_output(r#"{"url": "https://youtube.com/watch?v=1", "cookies": true}"#, page).unwrap();
+        assert!(r.net_opts(true).cookies && !r.net_opts(false).cookies);
+
+        assert!(parse_output("file:///data/tmp/x.m3u8", page).unwrap().net_opts(true).file_urls);
         assert!(parse_output("", page).is_none());
         assert!(parse_output("not a url", page).is_none());
         assert!(parse_output("{broken", page).is_none());
