@@ -681,6 +681,7 @@
     <div class="nav-links">
       <a href="#features" class="nav-link active">Features</a>
       <a href="#quickstart" class="nav-link">Quick start</a>
+      <a href="#monitoring" class="nav-link">Monitoring</a>
       <a href="#commands" class="nav-link">Commands</a>
     </div>
 
@@ -699,6 +700,7 @@
       <div class="mobile-links">
         <a href="#features" class="mobile-link active">Features</a>
         <a href="#quickstart" class="mobile-link">Quick start</a>
+        <a href="#monitoring" class="mobile-link">Monitoring</a>
         <a href="#commands" class="mobile-link">Commands</a>
         <a href="https://t.me/media_dlx_bot" class="mobile-link">Open in Telegram</a>
       </div>
@@ -785,6 +787,11 @@
         <p>English, Russian, Ukrainian, Spanish, Portuguese, Indonesian, Hindi, Arabic, Turkish and Persian, auto-detected from the Telegram client, switchable with <code>/lang</code>.</p>
       </div>
       <div class="card">
+        <span class="ico">📈</span>
+        <h3>Prometheus metrics</h3>
+        <p>Enable <code>METRICS_ENABLED</code> to expose per-user/chat activity, commands, job outcomes, cache hits, errors, durations and runtime gauges for Prometheus and Grafana dashboards. Ship journald logs to Loki for per-job user, chat, source URL and delivered-file analytics.</p>
+      </div>
+      <div class="card">
         <span class="ico">🔒</span>
         <h3>Allowlist access, safe by default</h3>
         <p>Gate the bot to specific user IDs — groups they use it in get activated too. SSRF protection blocks links to private networks and localhost; fair per-user queueing stops one spammer from locking everyone out.</p>
@@ -836,6 +843,89 @@
       Nix — <code>nix run github:antlis/tg-media-bot</code> (flake with a home-manager module).
       Without Docker: <code>cargo build --release</code> + the systemd unit in <code>packaging/</code> — requires <code>yt-dlp</code>, <code>ffmpeg</code> and <code>deno</code> on <code>PATH</code>.
     </p>
+  </section>
+
+  <section id="monitoring">
+    <div class="section-header">
+      <h2>Monitoring &amp; analytics</h2>
+    </div>
+    <p class="lead">The bot exposes Prometheus metrics and a health endpoint so you can track bot activity and runtime health in Grafana. Disabled by default; enable it in <code>.env</code>:</p>
+    <pre><span class="p">METRICS_ENABLED</span>=true
+<span class="p">METRICS_ADDR</span>=127.0.0.1:9091</pre>
+    <p class="note">Endpoints: <code>GET http://127.0.0.1:9091/metrics</code> (Prometheus text format) and <code>GET /healthz</code> (returns <code>ok</code>). Keep the address on loopback unless Prometheus is remote; the endpoint has no authentication.</p>
+    <div class="steps">
+      <div class="step">
+        <div class="n"></div>
+        <div>
+          <h3>Docker Compose</h3>
+          <p>If Prometheus runs on the host, publish the metrics port and listen on all interfaces inside the container:</p>
+          <pre>services:
+  bot:
+    ports:
+      - "127.0.0.1:9091:9091"
+    environment:
+      METRICS_ADDR: "0.0.0.0:9091"</pre>
+          <p class="note">Keep <code>METRICS_ENABLED=true</code> in <code>.env</code>. If Prometheus is another Compose service, scrape <code>http://bot:9091/metrics</code> directly instead.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="n"></div>
+        <div>
+          <h3>Prometheus scrape</h3>
+          <pre>scrape_configs:
+  - job_name: tg-media-bot
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["127.0.0.1:9091"]</pre>
+          <p class="note">Check <strong>Status → Targets</strong>; <code>up{job="tg-media-bot"}</code> should be <code>1</code>.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="n"></div>
+        <div>
+          <h3>Grafana dashboard</h3>
+          <p>Add your Prometheus as a data source and create panels with the queries below. The homelab deployment provisions this dashboard automatically; the same queries work anywhere:</p>
+          <pre><span class="c"># Messages by chat type</span>
+sum by (chat_type) (rate(tg_media_bot_messages_total[5m]))
+
+<span class="c"># Jobs by source / quality / result</span>
+sum by (source, quality) (rate(tg_media_bot_jobs_started_total[5m]))
+sum by (result) (rate(tg_media_bot_jobs_finished_total[5m]))
+
+<span class="c"># 24h success rate and job duration p95</span>
+sum(increase(tg_media_bot_jobs_finished_total{result="success"}[24h])) / sum(increase(tg_media_bot_jobs_finished_total[24h]))
+histogram_quantile(0.95, sum by (le) (rate(tg_media_bot_job_duration_seconds_bucket[5m])))</pre>
+        </div>
+      </div>
+      <div class="step">
+        <div class="n"></div>
+        <div>
+          <h3>Logs in Loki</h3>
+          <p>The bot logs to stderr by default: journald under systemd, or <code>docker compose logs -f bot</code>. <code>LOG_FILE</code> is optional for a local rotated copy. In Grafana Alloy, label user units with <code>__journal__systemd_user_unit</code> → <code>user_unit</code>, then inspect job requests and results in Grafana Explore or the dashboard's Loki panels:</p>
+          <pre><span class="c"># Requests with user/chat IDs, quality and URL</span>
+{user_unit="tg-media-bot.service"} |= "queued:"
+
+<span class="c"># Downloaded filename, cache hits and completion</span>
+{user_unit="tg-media-bot.service"} |~ "(downloaded:|served from cache|failed:|upload failed:|done in )"</pre>
+          <p class="note">Match lines by <code>job &lt;id&gt;</code>. Prometheus keeps aggregate counts; Loki carries the detailed job metadata.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="n"></div>
+        <div>
+          <h3>Alerts</h3>
+          <p>Alertmanager can notify you when the bot stops being scraped or when failures spike:</p>
+          <pre>- alert: TelegramBotDown
+  expr: up{job="tg-media-bot"} == 0
+  for: 2m
+  labels:
+    severity: critical
+  annotations:
+    summary: "tg-media-bot is down"</pre>
+        </div>
+      </div>
+    </div>
+    <p class="note" style="margin-top: 1.5rem;"><strong>Metrics:</strong> <code>tg_media_bot_messages_total</code>, <code>tg_media_bot_commands_total</code>, <code>tg_media_bot_jobs_started_total</code>, <code>tg_media_bot_jobs_finished_total</code>, <code>tg_media_bot_job_errors_total</code>, <code>tg_media_bot_cache_hits_total</code>, <code>tg_media_bot_job_duration_seconds</code> histogram, plus gauges for active jobs, uptime, memory, temp disk space, cache entries, known chats and allowed users. Full metric reference and more PromQL examples are in the <a href="https://github.com/antlis/tg-media-bot#monitoring--analytics" style="color: var(--accent);">README</a>.</p>
   </section>
 
   <section id="commands">

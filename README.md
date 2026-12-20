@@ -240,6 +240,8 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `ATTRIBUTION_ENABLED` | `false` | Append a promo line beneath delivered media captions, including cached media (hidden in minimal mode) |
 | `ATTRIBUTION_TEXT` | `📥 Downloaded via @media_dlx_bot` | Text appended when attribution is enabled |
 | `SUPPORT_URL` | — | Optional support community URL; enables `/support` and the support button in `/start` |
+| `METRICS_ENABLED` | `false` | Expose Prometheus metrics at `METRICS_ADDR/metrics` and `/healthz` |
+| `METRICS_ADDR` | `127.0.0.1:9091` | Listen address for the metrics HTTP endpoint (keep on loopback unless Prometheus is remote) |
 | `ALLOWED_DOMAINS` | built-in popular list | Domains the bot reacts to in unsolicited group messages. Comma-separated extras are added on top of defaults; `*` allows any URL. DMs and @mention/reply/command bypass the filter. |
 | `MEDIA_PROXY_URL` | — | Proxy for yt-dlp downloads only; `PROXY_URL` still works as an alias |
 | `TELEGRAM_API_PROXY_TYPE` | `http` | TDLib proxy type for the local Bot API server (`http` / `socks5` / `mtproto`) |
@@ -250,6 +252,221 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `TELEGRAM_API_PROXY_SECRET` | — | Secret for `mtproto`, copied from a `t.me/proxy?server=…&port=…&secret=…` link |
 
 An MTProto proxy link like `https://t.me/proxy?server=proxy.example.com&port=8888&secret=<secret>` maps to `TELEGRAM_API_PROXY_TYPE=mtproto`, `TELEGRAM_API_PROXY_SERVER=proxy.example.com`, `TELEGRAM_API_PROXY_PORT=8888` and `TELEGRAM_API_PROXY_SECRET=<secret>`.
+
+---
+
+## Monitoring & analytics
+
+The bot exposes Prometheus-compatible metrics and a readiness check. The endpoint is disabled by default.
+
+### 1. Enable the metrics endpoint
+
+Add to `.env`:
+
+```env
+METRICS_ENABLED=true
+METRICS_ADDR=127.0.0.1:9091
+```
+
+`METRICS_ADDR` is a `host:port` listen address. Keep the loopback address when Prometheus runs on the same host. After restarting the bot:
+
+```bash
+curl http://127.0.0.1:9091/metrics
+curl http://127.0.0.1:9091/healthz
+```
+
+- `/metrics` returns Prometheus text format (`text/plain; version=0.0.4`).
+- `/healthz` returns `200 OK` with `ok` while the metrics server is running.
+
+**Docker Compose:** if Prometheus runs on the host, publish the port and listen on all interfaces inside the container. In the `bot` service, keep `METRICS_ENABLED=true` in `.env` and add:
+
+```yaml
+services:
+  bot:
+    ports:
+      - "127.0.0.1:9091:9091"
+    environment:
+      METRICS_ADDR: "0.0.0.0:9091"
+```
+
+If Prometheus is another container on the same Compose network, it can scrape `http://bot:9091/metrics` directly. A systemd/Nix/bare-metal install can use the default loopback address without any port forwarding.
+
+### 2. Scrape it with Prometheus
+
+Add a static job to `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: tg-media-bot
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["127.0.0.1:9091"]
+```
+
+Reload Prometheus and check **Status → Targets**; `up{job="tg-media-bot"}` should be `1`. For a remote bot host, scrape its Tailscale/VPN address instead of exposing the port publicly.
+
+### 3. Build Grafana panels
+
+Add your Prometheus instance as a Grafana data source and create panels with the queries below. The maintainer's homelab provisions a dashboard with these panels:
+
+- **Overview:** bot up, active jobs, uptime, RSS memory, free temp-disk space, cache entries
+- **Usage:** messages by chat type, commands
+- **Downloads:** jobs started by source & quality, jobs finished by result, success rate
+- **Health:** job errors by reason, job duration p50/p95, cache hits, denied messages, known chats
+- **Logs:** recent download requests and results from Loki (job ID, user/chat IDs, URL or filename, result)
+
+Useful PromQL queries:
+
+```promql
+# Messages per second, split by chat type (private / group / supergroup / channel)
+sum by (chat_type) (rate(tg_media_bot_messages_total[5m]))
+
+# Command usage
+sum by (command) (rate(tg_media_bot_commands_total[5m]))
+
+# Jobs started, split by source (link / telegram) and quality
+sum by (source, quality) (rate(tg_media_bot_jobs_started_total[5m]))
+
+# Finished jobs by result
+sum by (result) (rate(tg_media_bot_jobs_finished_total[5m]))
+
+# 24h success rate
+sum(increase(tg_media_bot_jobs_finished_total{result="success"}[24h]))
+/
+sum(increase(tg_media_bot_jobs_finished_total[24h]))
+
+# Errors by category
+sum by (reason) (rate(tg_media_bot_job_errors_total[5m]))
+
+# Job duration percentiles
+histogram_quantile(0.50, sum by (le) (rate(tg_media_bot_job_duration_seconds_bucket[5m])))
+histogram_quantile(0.95, sum by (le) (rate(tg_media_bot_job_duration_seconds_bucket[5m])))
+
+# Cache hit count in the last 24h
+sum(increase(tg_media_bot_cache_hits_total[24h]))
+
+# Runtime gauges
+tg_media_bot_active_jobs
+tg_media_bot_uptime_seconds
+tg_media_bot_memory_bytes
+tg_media_bot_temp_free_bytes
+tg_media_bot_cache_entries
+tg_media_bot_known_chats
+```
+
+### Metrics reference
+
+| Metric | Type | Labels / meaning |
+|---|---|---|
+| `tg_media_bot_info` | gauge | `version`; value is always `1` |
+| `tg_media_bot_uptime_seconds` | gauge | Process uptime in seconds |
+| `tg_media_bot_start_time_seconds` | gauge | Unix timestamp when the bot process started |
+| `tg_media_bot_active_jobs` | gauge | Jobs currently queued or running |
+| `tg_media_bot_cache_entries` | gauge | Entries in the persistent `file_id` cache |
+| `tg_media_bot_known_chats` | gauge | Chats known to the persistent store |
+| `tg_media_bot_allowed_users` | gauge | Number of configured allowlisted users (`0` = public) |
+| `tg_media_bot_memory_bytes` | gauge | Resident memory (RSS) in bytes |
+| `tg_media_bot_temp_free_bytes` | gauge | Free space in `TEMP_DIR` in bytes |
+| `tg_media_bot_messages_total` | counter | `chat_type`; allowed incoming messages |
+| `tg_media_bot_commands_total` | counter | `command`; allowed bot commands |
+| `tg_media_bot_denied_total` | counter | Incoming messages from unauthorized users |
+| `tg_media_bot_jobs_started_total` | counter | `source`, `quality` |
+| `tg_media_bot_jobs_finished_total` | counter | Same labels as started plus `result` (`success` / `failed` / `cancelled`) |
+| `tg_media_bot_job_errors_total` | counter | `reason` (`rejected`, `download`, `probe_timeout`, `download_timeout`, `internal`, `no_space`, `too_big`, `upload`) |
+| `tg_media_bot_cache_hits_total` | counter | Cached `file_id` deliveries |
+| `tg_media_bot_job_duration_seconds` | histogram | Time from job start to completion; buckets 1s, 5s, 15s, 30s, 60s, 120s, 300s, 600s, 1800s, 3600s |
+
+### Logs in Grafana / Loki
+
+The bot writes logs to **stderr** by default. Under systemd they go to the journal; in Docker Compose use `docker compose logs -f bot`. `LOG_FILE` is optional and only adds a local rotated copy (5 MB, 3 backups).
+
+To search and chart job logs in Grafana, ship journald to Loki through Grafana Alloy and label user units. Add a rule for `__journal__systemd_user_unit`:
+
+```alloy
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal__systemd_user_unit"]
+    target_label  = "user_unit"
+  }
+}
+
+loki.source.journal "journal" {
+  relabel_rules = loki.relabel.journal.rules
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://127.0.0.1:3100/loki/api/v1/push"
+  }
+}
+```
+
+Job logs include the job ID, user/chat IDs, quality, URL or `<telegram>`, and the delivered filename:
+
+```text
+job 6260d5 queued: user=418870313 chat=-1001234567890 quality=max url=https://example.com/video
+job 6260d5 downloaded: video.mp4 (1.6 MB, Video)
+job 6260d5 done in 8s
+```
+
+The exact media/URL is intentionally kept out of Prometheus labels because it would create unbounded series cardinality. Use Loki for that level of detail and join the two log panels by **job ID**:
+
+```logql
+# Requests with user, chat, quality and URL
+{user_unit="tg-media-bot.service"} |= "queued:"
+
+# Downloaded filename, cache hits, failures and completion times
+{user_unit="tg-media-bot.service"} |~ "(downloaded:|served from cache|failed:|upload failed:|done in )"
+```
+
+Extract the queue fields in Grafana Explore:
+
+```logql
+{user_unit="tg-media-bot.service"} |= "queued:"
+| regexp `job (?P<job>\S+) queued: user=(?P<user>-?\d+) chat=(?P<chat>-?\d+) quality=(?P<quality>\S+) url=(?P<url>.+)`
+```
+
+Forwarded/direct attachments use `url=<telegram>`, with the actual filename in the `downloaded:` line. For a single job, filter both panels or Explore by `job <id>`. The homelab-provisioned dashboard includes **Recent download requests (Loki)** and **Download results (Loki)** panels.
+
+### Alerting
+
+Prometheus can watch the scrape and notify through Alertmanager (for example Telegram). Example rules:
+
+```yaml
+groups:
+  - name: tg-media-bot
+    rules:
+      - alert: TelegramBotDown
+        expr: up{job="tg-media-bot"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "tg-media-bot is down: {{ $labels.instance }}"
+          description: "Prometheus cannot scrape tg-media-bot for 2 minutes."
+
+      - alert: TelegramBotHighFailureRate
+        expr: |
+          sum(rate(tg_media_bot_jobs_finished_total{result="failed"}[15m]))
+          /
+          sum(rate(tg_media_bot_jobs_finished_total[15m]))
+          > 0.25
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "tg-media-bot job failure rate is above 25%"
+```
+
+### Security & privacy
+
+The metrics endpoint has no authentication. It exposes aggregate counts by chat type, command, source and quality plus runtime gauges. Keep `METRICS_ADDR` on loopback, protect it with a firewall/VPN/reverse-proxy auth if Prometheus is remote, and avoid exposing it on a public interface. Loki logs are more detailed — they include user/chat IDs, source URLs and delivered filenames — so protect Loki/Grafana access and configure retention accordingly.
 
 ---
 

@@ -84,6 +84,13 @@ impl Job {
             *lock(&self.thumb_url) = Some(trimmed.to_string());
         }
     }
+
+    fn metric_meta(&self) -> crate::metrics::JobMeta<'_> {
+        crate::metrics::JobMeta {
+            source: if self.direct.is_some() { "telegram" } else { "link" },
+            quality: self.quality.code().to_string(),
+        }
+    }
 }
 
 struct Entry {
@@ -153,6 +160,7 @@ pub struct App {
     pub store: Store,
     pub plugins: Plugins,
     pub meta: Arc<crate::meta::TitleResolver>,
+    pub metrics: crate::metrics::Metrics,
     /// Global download slots (MAX_PARALLEL_DOWNLOADS).
     pub slots: Semaphore,
     /// Upload slots to stream to Telegram concurrently without blocking new downloads.
@@ -508,6 +516,7 @@ impl App {
             store,
             plugins,
             meta: Arc::new(crate::meta::TitleResolver::new()),
+            metrics: crate::metrics::Metrics::new(),
             slots,
             upload_slots,
             user_slots: Mutex::new(HashMap::new()),
@@ -686,6 +695,7 @@ impl App {
             job.quality.code(),
             if job.direct.is_some() { "<telegram>" } else { job.url.as_str() }
         );
+        self.metrics.record_job_started(&job.metric_meta());
         // Registered before the task exists, so even an instant cache hit
         // finds (and removes) its own entry.
         let status_msg = if minimal { None } else { req.status_msg };
@@ -851,6 +861,7 @@ impl App {
         if let Some(abort) = entry.abort {
             abort.abort();
         }
+        self.metrics.record_job_finished(&entry.job.metric_meta(), "cancelled");
         log::info!("job {id} cancelled by {user_id}");
         let t = entry.job.lang.t();
         if let Some(msg) = entry.status_msg {
@@ -873,6 +884,7 @@ impl App {
             if let Some(abort) = &entry.abort {
                 abort.abort();
             }
+            self.metrics.record_job_finished(&entry.job.metric_meta(), "cancelled");
         }
         // Clear the buttons on their status messages; stop at flood control.
         for entry in &removed {
@@ -1143,7 +1155,10 @@ impl App {
             thumb: None,
         };
         match self.send_with_retry(&media, &job.sent).await {
-            Ok(_) => true,
+            Ok(_) => {
+                self.metrics.record_cache_hit();
+                true
+            }
             Err(e) => {
                 log::info!("cached file_id unusable ({e}); dropping it");
                 self.store.cache_evict_file(&entry.file_id);
@@ -1514,6 +1529,8 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
         app.store.title_put(&job.video_key, &entry.title);
         if app.send_cached(&job, &entry).await {
             log::info!("job {} served from cache", job.id);
+            app.metrics.record_job_finished(&job.metric_meta(), "success");
+            app.metrics.observe_duration(started.elapsed().as_secs_f64());
             if let Some(msg) = app.status_msg(&job.id) {
                 let _ = app.bot.delete_message(job.chat_id, msg).await;
             }
@@ -1557,6 +1574,8 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
     match result {
         Ok(()) => {
             log::info!("job {} done in {:.0?}", job.id, started.elapsed());
+            app.metrics.record_job_finished(&job.metric_meta(), "success");
+            app.metrics.observe_duration(started.elapsed().as_secs_f64());
             let to_delete = app.status_msg(&job.id).or(status_msg);
             if let Some(msg) = to_delete {
                 if let Err(e) = app.bot.delete_message(job.chat_id, msg).await {
@@ -1572,6 +1591,9 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
             }
         }
         Err(err) => {
+            app.metrics.record_job_finished(&job.metric_meta(), "failed");
+            app.metrics.observe_duration(started.elapsed().as_secs_f64());
+            app.metrics.record_job_error(error_reason(&err));
             match &err {
                 JobError::Dl(DlError::Internal(e)) => log::error!("job {} internal error: {e}", job.id),
                 JobError::Upload { err, .. } => log::error!("job {} upload failed: {err}", job.id),
@@ -1618,6 +1640,19 @@ async fn run_job(app: Arc<App>, job: Arc<Job>) {
             let reply_to = if job.chat_id < 0 { job.user_msg_id } else { None };
             app.deliver(&job, None, &text, markup, reply_to).await;
         }
+    }
+}
+
+fn error_reason(err: &JobError) -> &'static str {
+    match err {
+        JobError::Dl(DlError::Rejected(_)) => "rejected",
+        JobError::Dl(DlError::Failed(_)) => "download",
+        JobError::Dl(DlError::ProbeTimeout) => "probe_timeout",
+        JobError::Dl(DlError::DownloadTimeout) => "download_timeout",
+        JobError::Dl(DlError::Internal(_)) => "internal",
+        JobError::NoSpace => "no_space",
+        JobError::TooBigToSend(_) => "too_big",
+        JobError::Upload { .. } => "upload",
     }
 }
 

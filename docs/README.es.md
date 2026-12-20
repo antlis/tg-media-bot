@@ -237,6 +237,8 @@ Los comentarios detallados de cada opción están en [.env.example](../.env.exam
 | `ATTRIBUTION_ENABLED` | `false` | Añadir una línea promocional bajo las descripciones de los medios enviados, incluidos los cacheados (oculta en modo mínimo) |
 | `ATTRIBUTION_TEXT` | `📥 Downloaded via @media_dlx_bot` | Texto añadido cuando la atribución está activada |
 | `SUPPORT_URL` | — | URL opcional de la comunidad de soporte; activa `/support` y el botón en `/start` |
+| `METRICS_ENABLED` | `false` | Expone métricas de Prometheus en `METRICS_ADDR/metrics` y `/healthz` |
+| `METRICS_ADDR` | `127.0.0.1:9091` | Dirección del endpoint HTTP de métricas (déjalo en loopback si Prometheus no es remoto) |
 | `MEDIA_PROXY_URL` | — | Proxy solo para descargas de yt-dlp; `PROXY_URL` sigue funcionando como alias |
 | `TELEGRAM_API_PROXY_TYPE` | `http` | Tipo de proxy para el servidor local de Bot API (TDLib): `http` / `socks5` / `mtproto` |
 | `TELEGRAM_API_PROXY_SERVER` | — | Host del proxy para el servidor local de Bot API (sin esquema) |
@@ -246,6 +248,54 @@ Los comentarios detallados de cada opción están en [.env.example](../.env.exam
 | `TELEGRAM_API_PROXY_SECRET` | — | Secreto para `mtproto`, copiado de un enlace `t.me/proxy?server=…&port=…&secret=…` |
 
 Un enlace MTProto como `https://t.me/proxy?server=proxy.example.com&port=8888&secret=<secret>` corresponde a `TELEGRAM_API_PROXY_TYPE=mtproto`, `TELEGRAM_API_PROXY_SERVER=proxy.example.com`, `TELEGRAM_API_PROXY_PORT=8888` y `TELEGRAM_API_PROXY_SECRET=<secret>`.
+
+---
+
+## Monitorización y analítica
+
+El bot expone métricas de Prometheus y una comprobación de salud; el endpoint está desactivado por defecto. Actívalo en `.env`:
+
+```env
+METRICS_ENABLED=true
+METRICS_ADDR=127.0.0.1:9091
+```
+
+Comprueba con `curl http://127.0.0.1:9091/metrics` y `curl http://127.0.0.1:9091/healthz`. En Docker Compose publica el puerto (`127.0.0.1:9091:9091`) y usa `METRICS_ADDR=0.0.0.0:9091` dentro del contenedor.
+
+Ejemplo de `prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: tg-media-bot
+    static_configs:
+      - targets: ["127.0.0.1:9091"]
+```
+
+Añade Prometheus como fuente de datos en Grafana. Consultas útiles:
+
+```promql
+sum by (chat_type) (rate(tg_media_bot_messages_total[5m]))
+sum by (source, quality) (rate(tg_media_bot_jobs_started_total[5m]))
+sum by (result) (rate(tg_media_bot_jobs_finished_total[5m]))
+```
+
+Las métricas incluyen mensajes por tipo de chat, comandos, trabajos por origen/calidad/resultado, errores, caché, duración de trabajos y gauges de trabajos activos, uptime, memoria, espacio libre, caché y chats conocidos. Alerta de caída: `up{job="tg-media-bot"} == 0`. El endpoint no tiene autenticación: mantenlo en loopback o protégelo a nivel de red. La referencia completa de métricas está en el [README en inglés](../README.md#monitoring--analytics).
+
+### Logs en Grafana / Loki
+
+El bot escribe logs en **stderr**: en systemd van al journal y en Docker usa `docker compose logs -f bot`. `LOG_FILE` es opcional y solo añade una copia local rotada (5 MB, 3 copias).
+
+Para buscar y mostrar logs de trabajos en Grafana, envía el journal a Loki mediante Grafana Alloy y añade una etiqueta para las unidades systemd de usuario `__journal__systemd_user_unit` → `user_unit`. Consultas:
+
+```logql
+# Solicitudes con ID de usuario, chat, calidad y URL
+{user_unit="tg-media-bot.service"} |= "queued:"
+
+# Archivo descargado, caché y finalización
+{user_unit="tg-media-bot.service"} |~ "(downloaded:|served from cache|failed:|upload failed:|done in )"
+```
+
+Cruza las líneas por `job <id>`: la línea `queued` incluye ID de usuario y chat, calidad y URL (o `<telegram>`), y `downloaded` incluye el nombre del archivo. Loki contiene el detalle y Prometheus mantiene métricas agregadas; protege el acceso a Loki/Grafana y configura la retención.
 
 ---
 

@@ -12,6 +12,7 @@ mod i18n;
 mod logger;
 mod media;
 mod meta;
+mod metrics;
 mod plugins;
 mod proc;
 mod state;
@@ -247,6 +248,15 @@ async fn run(cfg: Config) -> i32 {
     let store = Store::load(&cfg.data_dir);
     let plugins = Plugins::load(cfg.plugin_dir.as_deref());
     let app = Arc::new(App::new(cfg, bot, store, plugins));
+    if app.cfg.metrics_enabled {
+        let metrics_app = app.clone();
+        let addr = app.cfg.metrics_addr.clone();
+        tokio::spawn(async move {
+            if let Err(e) = crate::metrics::serve(metrics_app, &addr).await {
+                log::error!("metrics server failed on {addr}: {e}");
+            }
+        });
+    }
     tokio::spawn(register_commands(app.clone()));
     tokio::spawn(housekeeping(app.clone()));
     tokio::spawn(updater(app.clone()));

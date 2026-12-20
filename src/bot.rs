@@ -529,9 +529,12 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
     let ctx = Ctx { chat: msg.chat.id, thread: msg.thread(), user: user.id, lang };
 
     match check_access(app, &msg, Some(&user), is_topic_cmd) {
-        Access::Granted => {}
+        Access::Granted => {
+            app.metrics.record_message(&msg.chat.kind);
+        }
         Access::Ignored => return,
         Access::Denied => {
+            app.metrics.record_denied();
             log::warn!("denied user {} in chat {}", user.id, ctx.chat);
             // In groups, only answer people who actually talk to the bot.
             if !msg.chat.is_group() || command.is_some() {
@@ -542,6 +545,7 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
     }
 
     if let Some((cmd, args)) = command {
+        app.metrics.record_command(&cmd);
         run_command(app, &msg, &ctx, &cmd, args).await;
         return;
     }

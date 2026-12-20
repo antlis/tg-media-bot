@@ -43,6 +43,8 @@ pub struct Config {
     pub attribution: Option<String>,
     /// Optional support community link; enables /support and the /start button.
     pub support_url: Option<String>,
+    pub metrics_enabled: bool,
+    pub metrics_addr: String,
 
     pub data_dir: PathBuf,
     pub temp_dir: PathBuf,
@@ -223,6 +225,8 @@ impl Config {
             None
         };
         let support_url = env.get("SUPPORT_URL");
+        let metrics_enabled = env.flag("METRICS_ENABLED", false);
+        let metrics_addr = env.get("METRICS_ADDR").unwrap_or_else(|| "127.0.0.1:9091".to_string());
 
         let allowed_domains = match env.get("ALLOWED_DOMAINS") {
             None => crate::util::default_allowed_domains(),
@@ -250,6 +254,8 @@ impl Config {
             default_lang,
             attribution,
             support_url,
+            metrics_enabled,
+            metrics_addr,
             data_dir,
             temp_dir,
             log_level,
@@ -373,6 +379,19 @@ mod tests {
 
         let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("SUPPORT_URL", "https://t.me/botworks_support")]);
         assert_eq!(Config::from_env(&env).unwrap().support_url.as_deref(), Some("https://t.me/botworks_support"));
+    }
+
+    #[test]
+    fn metrics_endpoint_is_opt_in() {
+        let base = Config::from_env(&Env::from_pairs(&[("BOT_TOKEN", "1:abc")])).unwrap();
+        assert!(!base.metrics_enabled);
+        assert_eq!(base.metrics_addr, "127.0.0.1:9091");
+
+        let env =
+            Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("METRICS_ENABLED", "true"), ("METRICS_ADDR", "0.0.0.0:9999")]);
+        let cfg = Config::from_env(&env).unwrap();
+        assert!(cfg.metrics_enabled);
+        assert_eq!(cfg.metrics_addr, "0.0.0.0:9999");
     }
 
     #[test]
