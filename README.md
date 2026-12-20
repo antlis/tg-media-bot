@@ -179,6 +179,18 @@ nix run github:antlis/tg-media-bot   # flakes pin nixpkgs; `nix flake update` bu
 
 ---
 
+## Localized bot profile
+
+Telegram can show a localized bot name, About text and description based on the user's client language. Apply the bundled profile (default English plus RU, UK, ES, PT, ID, HI, AR, TR and FA) with:
+
+```bash
+BOT_TOKEN=123:abc python3 scripts/localize-bot.py
+```
+
+Edit `PROFILES` in the script to customize metadata for your deployment, or run it with `--dry-run` to validate lengths. This only changes Telegram profile metadata; the bot interface itself remains English, Russian, Ukrainian and Spanish.
+
+---
+
 ## Bot commands
 
 | Command | Description |

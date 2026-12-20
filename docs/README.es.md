@@ -176,6 +176,18 @@ nix run github:antlis/tg-media-bot   # los flakes fijan nixpkgs; `nix flake upda
 
 ---
 
+## Perfil localizado del bot
+
+Telegram puede mostrar un nombre, una sección About y una descripción del bot según el idioma del cliente. Aplica el perfil incluido (inglés por defecto, además de RU, UK, ES, PT, ID, HI, AR, TR y FA):
+
+```bash
+BOT_TOKEN=123:abc python3 scripts/localize-bot.py
+```
+
+Edita `PROFILES` en el script para personalizar los metadatos de tu despliegue, o ejecútalo con `--dry-run` para comprobar las longitudes. El script solo cambia los metadatos del perfil de Telegram; la interfaz del bot sigue estando en inglés, ruso, ucraniano y español.
+
+---
+
 ## Comandos del bot
 
 | Comando | Descripción |

@@ -829,6 +829,9 @@
       </div>
     </div>
     <p class="note" style="margin-top: 1.5rem;">
+      <strong>Localized bot profile:</strong> optional <code>python3 scripts/localize-bot.py</code> sets the bot name, About text and description for 10 Telegram locales (edit <code>PROFILES</code> in the script to customize).
+    </p>
+    <p class="note" style="margin-top: 1.5rem;">
       <strong>Other ways to install:</strong>
       Nix — <code>nix run github:antlis/tg-media-bot</code> (flake with a home-manager module).
       Without Docker: <code>cargo build --release</code> + the systemd unit in <code>packaging/</code> — requires <code>yt-dlp</code>, <code>ffmpeg</code> and <code>deno</code> on <code>PATH</code>.
