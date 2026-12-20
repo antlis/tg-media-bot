@@ -20,7 +20,7 @@ El bot está diseñado para el máximo rendimiento y el mínimo consumo de recur
 - ⚡ **Alta velocidad, bajo consumo de memoria** — núcleo en Rust con runtime asíncrono. El bot se mantiene estable incluso en los VPS más baratos.
 - 📦 **Archivos de hasta 2 GB por mensaje** — un servidor local de Telegram Bot API integrado evita el límite estándar de 50 MB; los vídeos y audios más grandes se dividen en partes y se envían como mensajes separados.
 - 🎯 **Selector de calidad** — botones interactivos para enlaces (máximo, 1080p, 720p, 480p, 360p o solo audio) y medios reenviados (mejor calidad o solo audio). Las fotos reenviadas se descargan al instante. Fija una opción por defecto para enlaces con `/quality`.
-- 📎 **Reenvío directo de Telegram** — envía o reenvía al bot una foto, vídeo, audio, nota de voz o documento (en privado o, en un grupo, solo al dirigirte al bot con `@` o responderle). No hace falta enlace; los nombres técnicos o poco informativos de los adjuntos no aparecen en las descripciones.
+- 📎 **Reenvío directo y respuestas de Telegram** — en privado, envía o reenvía al bot una foto, vídeo, audio, nota de voz o documento y lo descargará automáticamente. En grupos, responde al mensaje multimedia mencionando al bot (o dirígete al bot) para descargar el adjunto. No hace falta enlace; los nombres técnicos o poco informativos de los adjuntos no aparecen en las descripciones.
 - 🚀 **Caché inteligente (entrega instantánea)** — los medios descargados antes se reenvían al instante por `file_id`, sin redescargar. Los enlaces se normalizan (YouTube Shorts, publicaciones de X/Twitter, …) y los duplicados se detectan antes de iniciar la descarga.
 - 🧹 **Chat limpio** — los mensajes de servicio («Descargando…»), el menú de calidad y el mensaje original con el enlace se eliminan tras un envío correcto; el enlace de origen y el título quedan en la descripción del archivo.
 - 👥 **Cola justa** — una cola personal por usuario, para que un spammer no bloquee al resto.
@@ -197,7 +197,7 @@ nix run github:antlis/tg-media-bot   # los flakes fijan nixpkgs; `nix flake upda
 
 ### Grupos
 
-Cuando un usuario permitido (`ALLOWED_USERS`) escribe al bot en un grupo, el grupo se activa y todos sus miembros pueden usarlo. Para que el bot reaccione a enlaces sueltos sin `@`, desactiva **Group Privacy** en los ajustes del bot vía [@BotFather](https://t.me/BotFather). En los grupos, los mensajes reenviados y los medios solo se procesan si respondes al bot o lo mencionas con `@`; los enlaces sueltos en grupos activos siguen funcionando igual.
+Cuando un usuario permitido (`ALLOWED_USERS`) escribe al bot en un grupo, el grupo se activa y todos sus miembros pueden usarlo. Para que el bot reaccione a enlaces sueltos sin `@`, desactiva **Group Privacy** en los ajustes del bot vía [@BotFather](https://t.me/BotFather). En los grupos, los mensajes reenviados y los medios solo se procesan si respondes al bot o lo mencionas con `@`; también puedes responder a un mensaje multimedia existente mencionando al bot para descargar ese adjunto. Los enlaces sueltos en grupos activos siguen funcionando igual.
 
 ---
 
