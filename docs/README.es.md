@@ -24,7 +24,7 @@ El bot está diseñado para el máximo rendimiento y el mínimo consumo de recur
 - 🚀 **Caché inteligente (entrega instantánea)** — los medios descargados antes se reenvían al instante por `file_id`, sin redescargar. Los enlaces se normalizan (YouTube Shorts, publicaciones de X/Twitter, …) y los duplicados se detectan antes de iniciar la descarga.
 - 🧹 **Chat limpio** — los mensajes de servicio («Descargando…»), el menú de calidad y el mensaje original con el enlace se eliminan tras un envío correcto; el enlace de origen y el título quedan en la descripción del archivo.
 - 👥 **Cola justa** — una cola personal por usuario, para que un spammer no bloquee al resto.
-- 🌐 **Multilingüe** — ruso, ucraniano, inglés y español, detectados automáticamente del cliente de Telegram y cambiables con `/lang`.
+- 🌐 **Multilingüe** — inglés, ruso, ucraniano, español, portugués, indonesio, hindi, árabe, turco y persa, detectados automáticamente del cliente de Telegram y cambiables con `/lang`.
 - 🛡️ **Seguridad** — lista blanca de usuarios (`ALLOWED_USERS`), protección SSRF (las peticiones a redes privadas y `localhost` se bloquean).
 
 ---
@@ -184,7 +184,7 @@ Telegram puede mostrar un nombre, una sección About y una descripción del bot 
 BOT_TOKEN=123:abc python3 scripts/localize-bot.py
 ```
 
-Edita `PROFILES` en el script para personalizar los metadatos de tu despliegue, o ejecútalo con `--dry-run` para comprobar las longitudes. El script solo cambia los metadatos del perfil de Telegram; la interfaz del bot sigue estando en inglés, ruso, ucraniano y español.
+Edita `PROFILES` en el script para personalizar los metadatos de tu despliegue, o ejecútalo con `--dry-run` para comprobar las longitudes. El script solo cambia los metadatos del perfil de Telegram; la interfaz del bot y el menú de comandos usan los mismos 10 idiomas y siguen a `/lang`.
 
 ---
 
@@ -194,7 +194,7 @@ Edita `PROFILES` en el script para personalizar los metadatos de tu despliegue, 
 |---|---|
 | *un enlace de medios* | El bot ofrece elegir calidad y encola la descarga |
 | *un adjunto reenviado o enviado* | Las fotos se descargan al instante; los vídeos, audios, notas de voz y documentos ofrecen mejor calidad o solo audio |
-| `/start`, `/lang` | Elegir idioma de la interfaz (RU, UK, EN, ES) |
+| `/start`, `/lang` | Elegir idioma de la interfaz (EN, RU, UK, ES, PT, ID, HI, AR, TR, FA) |
 | `/help` | Resumen de funciones y límites actuales del servidor |
 | `/support` | Abrir el enlace configurado de la comunidad de soporte (cuando se define `SUPPORT_URL`) |
 | `/quality` | Fijar una calidad por defecto (o volver a preguntar en cada mensaje) |

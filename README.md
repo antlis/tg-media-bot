@@ -25,7 +25,7 @@ The bot is built for maximum performance and minimal resource use: it idles at a
 - 🧹 **Clean chat** — service messages ("Downloading…"), the quality menu and the original link message are deleted after a successful upload; the source link and title stay in the file caption.
 - 🏷️ **Optional attribution** — append a configurable promo line beneath media captions (`ATTRIBUTION_ENABLED`, `ATTRIBUTION_TEXT`), including cached downloads; hidden in minimal mode.
 - 👥 **Fair queueing** — a personal queue per user, so one spammer can't lock everyone else out.
-- 🌐 **Multilingual** — Russian, Ukrainian, English and Spanish, auto-detected from the Telegram client and switchable via `/lang`.
+- 🌐 **Multilingual** — English, Russian, Ukrainian, Spanish, Portuguese, Indonesian, Hindi, Arabic, Turkish and Persian, auto-detected from the Telegram client and switchable via `/lang`.
 - 🛡️ **Security** — user allowlist (`ALLOWED_USERS`), SSRF protection (requests to private networks and `localhost` are blocked).
 
 ---
@@ -187,7 +187,7 @@ Telegram can show a localized bot name, About text and description based on the 
 BOT_TOKEN=123:abc python3 scripts/localize-bot.py
 ```
 
-Edit `PROFILES` in the script to customize metadata for your deployment, or run it with `--dry-run` to validate lengths. This only changes Telegram profile metadata; the bot interface itself remains English, Russian, Ukrainian and Spanish.
+Edit `PROFILES` in the script to customize metadata for your deployment, or run it with `--dry-run` to validate lengths. This only changes Telegram profile metadata; the bot interface and command menu use the same 10 languages and follow `/lang`.
 
 ---
 
@@ -197,7 +197,7 @@ Edit `PROFILES` in the script to customize metadata for your deployment, or run 
 |---|---|
 | *a media link* | The bot offers a quality choice and queues the download |
 | *a forwarded, sent, or replied-to attachment* | Photos are downloaded immediately; video, audio, voice messages and documents offer best quality or audio-only |
-| `/start`, `/lang` | Pick the interface language (RU, UK, EN, ES) |
+| `/start`, `/lang` | Pick the interface language (EN, RU, UK, ES, PT, ID, HI, AR, TR, FA) |
 | `/help` | Overview of features and the server's current limits |
 | `/support` | Open the configured support community link (when `SUPPORT_URL` is set) |
 | `/quality` | Pin a default quality (or go back to asking per message) |

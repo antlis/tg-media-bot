@@ -2,13 +2,19 @@
 //! compile error, so translations cannot silently fall out of sync.
 //!
 //! To add a language: copy `en.rs`, translate it, add a `Lang` variant and
-//! wire it up in the four `match`es below.
+//! wire it up in the `match`es below.
 
 use serde::{Deserialize, Serialize};
 
+mod ar;
 mod en;
 mod es;
+mod fa;
+mod hi;
+mod id;
+mod pt;
 mod ru;
+mod tr;
 mod uk;
 
 macro_rules! strings {
@@ -63,10 +69,17 @@ pub enum Lang {
     Ru,
     Uk,
     Es,
+    Pt,
+    Id,
+    Hi,
+    Ar,
+    Tr,
+    Fa,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 4] = [Lang::En, Lang::Ru, Lang::Uk, Lang::Es];
+    pub const ALL: [Lang; 10] =
+        [Lang::En, Lang::Ru, Lang::Uk, Lang::Es, Lang::Pt, Lang::Id, Lang::Hi, Lang::Ar, Lang::Tr, Lang::Fa];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -74,6 +87,12 @@ impl Lang {
             Lang::Ru => "ru",
             Lang::Uk => "uk",
             Lang::Es => "es",
+            Lang::Pt => "pt",
+            Lang::Id => "id",
+            Lang::Hi => "hi",
+            Lang::Ar => "ar",
+            Lang::Tr => "tr",
+            Lang::Fa => "fa",
         }
     }
 
@@ -88,6 +107,7 @@ impl Lang {
         let primary = code.split(['-', '_']).next()?;
         match primary {
             "be" | "kk" => Some(Lang::Ru),
+            "in" => Some(Lang::Id),
             other => Lang::from_code(other),
         }
     }
@@ -99,6 +119,12 @@ impl Lang {
             Lang::Ru => "🇷🇺 Русский",
             Lang::Uk => "🇺🇦 Українська",
             Lang::Es => "🇪🇸 Español",
+            Lang::Pt => "🇧🇷 Português",
+            Lang::Id => "🇮🇩 Bahasa Indonesia",
+            Lang::Hi => "🇮🇳 हिन्दी",
+            Lang::Ar => "🇸🇦 العربية",
+            Lang::Tr => "🇹🇷 Türkçe",
+            Lang::Fa => "🇮🇷 فارسی",
         }
     }
 
@@ -108,6 +134,12 @@ impl Lang {
             Lang::Ru => &ru::STRINGS,
             Lang::Uk => &uk::STRINGS,
             Lang::Es => &es::STRINGS,
+            Lang::Pt => &pt::STRINGS,
+            Lang::Id => &id::STRINGS,
+            Lang::Hi => &hi::STRINGS,
+            Lang::Ar => &ar::STRINGS,
+            Lang::Tr => &tr::STRINGS,
+            Lang::Fa => &fa::STRINGS,
         }
     }
 }
@@ -175,7 +207,9 @@ mod tests {
         }
         assert_eq!(Lang::guess(Some("ru")), Some(Lang::Ru));
         assert_eq!(Lang::guess(Some("es-419")), Some(Lang::Es));
-        assert_eq!(Lang::guess(Some("pt-BR")), None);
+        assert_eq!(Lang::guess(Some("pt-BR")), Some(Lang::Pt));
+        assert_eq!(Lang::guess(Some("in")), Some(Lang::Id));
+        assert_eq!(Lang::guess(Some("fa-IR")), Some(Lang::Fa));
         assert_eq!(Lang::guess(None), None);
         assert_eq!(fill("a {x} b {y}", &[("x", "1"), ("y", "2")]), "a 1 b 2");
     }
