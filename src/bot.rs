@@ -210,6 +210,17 @@ fn direct_media_allowed(msg: &Message, addressed: bool) -> bool {
     !msg.chat.is_group() || addressed
 }
 
+/// When a user replies to a media message while addressing the bot, use that
+/// target's attachment. Ignore the bot's own messages so replies to delivered
+/// files don't trigger re-downloads.
+fn reply_media(msg: &Message, bot_id: i64) -> Option<DirectMedia> {
+    let reply = msg.reply_to_message.as_deref()?;
+    if reply.from.as_ref().is_some_and(|f| f.id == bot_id) {
+        return None;
+    }
+    direct_media(reply)
+}
+
 /// Track links that are inherently audio-only and should skip the quality picker.
 fn is_audio_only_link(url: &str) -> bool {
     let Some(host) = util::host_of(url) else { return false };
@@ -517,13 +528,21 @@ async fn handle_message(app: &Arc<App>, msg: Message) {
     if ignore_forwarded_group(&msg, addressed) {
         return;
     }
-    if let Some(media) = direct_media(&msg) {
-        if direct_media_allowed(&msg, addressed) {
-            if media.image {
-                enqueue_direct(app, &ctx, media, Quality::Max, None, Some(msg.message_id)).await;
-            } else {
-                ask_quality_direct(app, &ctx, media, Some(msg.message_id)).await;
+    let media = match direct_media(&msg) {
+        Some(media) => {
+            if !direct_media_allowed(&msg, addressed) {
+                return;
             }
+            Some(media)
+        }
+        None if addressed => reply_media(&msg, app.bot.id),
+        None => None,
+    };
+    if let Some(media) = media {
+        if media.image {
+            enqueue_direct(app, &ctx, media, Quality::Max, None, Some(msg.message_id)).await;
+        } else {
+            ask_quality_direct(app, &ctx, media, Some(msg.message_id)).await;
         }
         return;
     }
@@ -567,7 +586,12 @@ async fn run_command(app: &Arc<App>, msg: &Message, ctx: &Ctx, cmd: &str, args: 
             if app.cfg.max_duration > 0 {
                 limits.push_str(&fill(t.help_limit_duration, &[("dur", &util::fmt_duration(app.cfg.max_duration))]));
             }
-            app.say(chat, thread, &format!("{}\n\n{limits}", t.help), None).await;
+            let text = format!(
+                "{}\n\n{limits}\n\n• <b>Version:</b> <code>tg-media-bot {}</code>",
+                t.help,
+                env!("CARGO_PKG_VERSION")
+            );
+            app.say(chat, thread, &text, None).await;
         }
         "lang" | "language" => app.say(chat, thread, LANG_PROMPT, Some(lang_keyboard())).await,
         "quality" => {
@@ -955,6 +979,62 @@ mod tests {
         assert!(is_addressed(&private, "", 99, "mybot"));
         assert!(!ignore_forwarded_group(&private, false));
         assert!(direct_media_allowed(&private, false));
+    }
+
+    #[test]
+    fn reply_media_extracts_target_attachment() {
+        let parse = |v: serde_json::Value| -> Message { serde_json::from_value(v).unwrap() };
+        let group = || serde_json::json!({"id": -1001_i64, "type": "supergroup"});
+        let reply_to_video = parse(serde_json::json!({
+            "message_id": 10,
+            "chat": group(),
+            "text": "@mybot download",
+            "reply_to_message": {
+                "message_id": 7,
+                "chat": group(),
+                "from": { "id": 42, "is_bot": false },
+                "video": { "file_id": "video-id", "duration": 12 }
+            }
+        }));
+        assert!(is_addressed(&reply_to_video, "@mybot download", 99, "mybot"));
+        let media = reply_media(&reply_to_video, 99).expect("replied video");
+        assert_eq!(media.file_id, "video-id");
+        assert!(!media.image);
+
+        let reply_to_photo = parse(serde_json::json!({
+            "message_id": 11,
+            "chat": group(),
+            "text": "@mybot",
+            "reply_to_message": {
+                "message_id": 8,
+                "chat": group(),
+                "photo": [{ "file_id": "small" }, { "file_id": "large", "file_size": 9000 }]
+            }
+        }));
+        let photo = reply_media(&reply_to_photo, 99).expect("replied photo");
+        assert!(photo.image);
+        assert_eq!(photo.file_id, "large");
+
+        let bot_reply = parse(serde_json::json!({
+            "message_id": 12,
+            "chat": group(),
+            "text": "@mybot",
+            "reply_to_message": {
+                "message_id": 9,
+                "chat": group(),
+                "from": { "id": 99, "is_bot": true },
+                "video": { "file_id": "bot-video" }
+            }
+        }));
+        assert!(reply_media(&bot_reply, 99).is_none());
+
+        let no_media = parse(serde_json::json!({
+            "message_id": 13,
+            "chat": group(),
+            "text": "@mybot",
+            "reply_to_message": { "message_id": 10, "chat": group(), "text": "plain" }
+        }));
+        assert!(reply_media(&no_media, 99).is_none());
     }
 
     #[test]

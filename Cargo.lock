@@ -915,7 +915,7 @@ dependencies = [
 
 [[package]]
 name = "tg-media-bot"
-version = "1.5.10"
+version = "1.5.11"
 dependencies = [
  "futures-util",
  "libc",
