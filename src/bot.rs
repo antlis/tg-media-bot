@@ -18,8 +18,8 @@ const MAX_LINKS_PER_MESSAGE: usize = 50;
 const STATUS_LINES: usize = 15;
 
 /// Telegram command menu for one language.
-pub fn command_list(t: &Strings) -> Vec<(&'static str, &'static str)> {
-    vec![
+pub fn command_list(t: &Strings, support: bool) -> Vec<(&'static str, &'static str)> {
+    let mut commands = vec![
         ("start", t.c_start),
         ("help", t.c_help),
         ("quality", t.c_quality),
@@ -29,7 +29,11 @@ pub fn command_list(t: &Strings) -> Vec<(&'static str, &'static str)> {
         ("lang", t.c_lang),
         ("minimal", t.c_minimal),
         ("topic", t.c_topic),
-    ]
+    ];
+    if support {
+        commands.push(("support", t.c_support));
+    }
+    commands
 }
 
 fn lang_keyboard() -> Value {
@@ -37,6 +41,24 @@ fn lang_keyboard() -> Value {
         Lang::ALL.iter().map(|l| json!({ "text": l.button(), "callback_data": format!("l:{}", l.code()) })).collect();
     let rows: Vec<Value> = buttons.chunks(2).map(|c| Value::Array(c.to_vec())).collect();
     json!({ "inline_keyboard": rows })
+}
+
+fn support_button(t: &Strings, url: &str) -> Value {
+    json!({ "text": t.btn_support, "url": url })
+}
+
+fn support_keyboard(t: &Strings, url: &str) -> Value {
+    json!({ "inline_keyboard": [[support_button(t, url)]] })
+}
+
+fn start_keyboard(t: &Strings, support_url: Option<&str>) -> Value {
+    let mut kb = lang_keyboard();
+    if let Some(url) = support_url {
+        if let Some(rows) = kb["inline_keyboard"].as_array_mut() {
+            rows.push(json!([support_button(t, url)]));
+        }
+    }
+    kb
 }
 
 /// Buttons for every quality choice; `data` builds the callback payload.
@@ -577,7 +599,17 @@ async fn run_command(app: &Arc<App>, msg: &Message, ctx: &Ctx, cmd: &str, args: 
     let first = words.next().map(str::to_ascii_lowercase);
 
     match cmd {
-        "start" => app.say(chat, thread, &format!("{}\n\n{LANG_PROMPT}", t.welcome), Some(lang_keyboard())).await,
+        "start" => {
+            let kb = start_keyboard(t, app.cfg.support_url.as_deref());
+            app.say(chat, thread, &format!("{}\n\n{LANG_PROMPT}", t.welcome), Some(kb)).await;
+        }
+        "support" => {
+            if let Some(url) = app.cfg.support_url.as_deref() {
+                app.say(chat, thread, t.support_text, Some(support_keyboard(t, url))).await;
+            } else if !msg.chat.is_group() {
+                app.say(chat, thread, t.nudge, None).await;
+            }
+        }
         "help" => {
             let mut limits = fill(
                 t.help_limits,
@@ -837,7 +869,7 @@ async fn handle_callback(app: &Arc<App>, cb: CallbackQuery) {
             }
             // Private chats also get the command menu in the chosen language.
             if !msg.chat.is_group() {
-                let commands = command_list(new.t());
+                let commands = command_list(new.t(), app.cfg.support_url.is_some());
                 if let Err(e) = app.bot.set_commands(&commands, None, Some(msg.chat.id)).await {
                     log::debug!("setMyCommands for chat failed: {e}");
                 }
@@ -1074,7 +1106,10 @@ mod tests {
         assert!(all.contains("q:t:480") && all.contains("q:t:360") && all.contains("q:t:audio"));
         assert!(all.contains("q:t:max") && !all.contains("q:t:720"));
         assert!(default_keyboard(Lang::En.t(), 1080).to_string().contains("d:ask"));
-        assert_eq!(command_list(Lang::Ru.t()).len(), 9);
+        assert_eq!(command_list(Lang::Ru.t(), false).len(), 9);
+        let with_support = command_list(Lang::Ru.t(), true);
+        assert_eq!(with_support.len(), 10);
+        assert!(with_support.iter().any(|(c, _)| *c == "support"));
 
         // 2K is offered only with MAX_HEIGHT=1440.
         assert!(!picker_keyboard(Lang::En.t(), "t", 1080).to_string().contains("q:t:1440"));
@@ -1090,6 +1125,24 @@ mod tests {
         );
         assert!(lq.to_string().find("q:tok:1440").is_none());
         assert!(crate::app::lower_quality_keyboard(Lang::En.t(), "tok", Quality::Audio, 1080).is_none());
+    }
+
+    #[test]
+    fn support_button_only_when_configured() {
+        let t = Lang::En.t();
+        let plain = start_keyboard(t, None);
+        assert!(!plain.to_string().contains("url"));
+        assert!(plain.to_string().contains("l:en"));
+
+        let kb = start_keyboard(t, Some("https://t.me/botworks_support"));
+        let rows = kb["inline_keyboard"].as_array().unwrap();
+        let last = rows.last().unwrap().as_array().unwrap();
+        assert_eq!(last[0]["text"], t.btn_support);
+        assert_eq!(last[0]["url"], "https://t.me/botworks_support");
+        assert!(kb.to_string().contains("l:en"));
+
+        let support = support_keyboard(t, "https://t.me/botworks_support");
+        assert_eq!(support["inline_keyboard"][0][0]["url"], "https://t.me/botworks_support");
     }
 
     #[tokio::test]

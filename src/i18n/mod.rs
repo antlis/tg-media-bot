@@ -26,7 +26,7 @@ macro_rules! strings {
 
 strings! {
     // general
-    welcome, help, help_limits, help_limit_duration, lang_set, nudge, not_authorized, cleared,
+    welcome, help, help_limits, help_limit_duration, lang_set, support_text, nudge, not_authorized, cleared,
     // /quality
     quality_current, quality_set, word_ask,
     // /cancel, /status
@@ -37,7 +37,7 @@ strings! {
     topic_groups_only, topic_lock_outside, topic_locked, topic_unlocked, topic_none, topic_status, topic_usage,
     // quality picker
     formats_usage, ask_quality, ask_quality_many, queued_n, picker_expired, not_yours,
-    btn_max, btn_audio, btn_ask, btn_cancel, btn_cancel_all, btn_retry, part_label,
+    btn_max, btn_audio, btn_ask, btn_cancel, btn_cancel_all, btn_retry, btn_support, part_label,
     // queueing
     invalid_url, private_url, user_queue_full, queue_partial, queue_full, duplicate,
     // stages
@@ -50,7 +50,7 @@ strings! {
     e_no_space, e_timeout, e_probe_timeout, e_upload, e_upload_net, e_upload_big, e_internal,
     warn_upload_title,
     // command menu
-    c_start, c_help, c_quality, c_status, c_cancel, c_clear, c_minimal, c_topic, c_lang,
+    c_start, c_help, c_quality, c_status, c_cancel, c_clear, c_minimal, c_topic, c_lang, c_support,
 }
 
 /// Shown above the language buttons; deliberately multilingual.

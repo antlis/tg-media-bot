@@ -187,6 +187,7 @@ nix run github:antlis/tg-media-bot   # flakes pin nixpkgs; `nix flake update` bu
 | *a forwarded, sent, or replied-to attachment* | Photos are downloaded immediately; video, audio, voice messages and documents offer best quality or audio-only |
 | `/start`, `/lang` | Pick the interface language (RU, UK, EN, ES) |
 | `/help` | Overview of features and the server's current limits |
+| `/support` | Open the configured support community link (when `SUPPORT_URL` is set) |
 | `/quality` | Pin a default quality (or go back to asking per message) |
 | `/formats <link>` | Force a quality choice (even if a default is saved) |
 | `/status` | Your queue state and active download IDs |
@@ -226,6 +227,7 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `BLOCK_PRIVATE_URLS` | `true` | Block links to private networks and `localhost` |
 | `ATTRIBUTION_ENABLED` | `false` | Append a promo line beneath delivered media captions, including cached media (hidden in minimal mode) |
 | `ATTRIBUTION_TEXT` | `📥 Downloaded via @media_dlx_bot` | Text appended when attribution is enabled |
+| `SUPPORT_URL` | — | Optional support community URL; enables `/support` and the support button in `/start` |
 | `ALLOWED_DOMAINS` | built-in popular list | Domains the bot reacts to in unsolicited group messages. Comma-separated extras are added on top of defaults; `*` allows any URL. DMs and @mention/reply/command bypass the filter. |
 | `MEDIA_PROXY_URL` | — | Proxy for yt-dlp downloads only; `PROXY_URL` still works as an alias |
 | `TELEGRAM_API_PROXY_TYPE` | `http` | TDLib proxy type for the local Bot API server (`http` / `socks5` / `mtproto`) |

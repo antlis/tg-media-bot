@@ -184,6 +184,7 @@ nix run github:antlis/tg-media-bot   # los flakes fijan nixpkgs; `nix flake upda
 | *un adjunto reenviado o enviado* | Las fotos se descargan al instante; los vídeos, audios, notas de voz y documentos ofrecen mejor calidad o solo audio |
 | `/start`, `/lang` | Elegir idioma de la interfaz (RU, UK, EN, ES) |
 | `/help` | Resumen de funciones y límites actuales del servidor |
+| `/support` | Abrir el enlace configurado de la comunidad de soporte (cuando se define `SUPPORT_URL`) |
 | `/quality` | Fijar una calidad por defecto (o volver a preguntar en cada mensaje) |
 | `/formats <enlace>` | Forzar la elección de calidad (aunque haya una guardada) |
 | `/status` | Estado de tu cola e IDs de descargas activas |
@@ -223,6 +224,7 @@ Los comentarios detallados de cada opción están en [.env.example](../.env.exam
 | `BLOCK_PRIVATE_URLS` | `true` | Bloquear enlaces a redes privadas y `localhost` |
 | `ATTRIBUTION_ENABLED` | `false` | Añadir una línea promocional bajo las descripciones de los medios enviados, incluidos los cacheados (oculta en modo mínimo) |
 | `ATTRIBUTION_TEXT` | `📥 Downloaded via @media_dlx_bot` | Texto añadido cuando la atribución está activada |
+| `SUPPORT_URL` | — | URL opcional de la comunidad de soporte; activa `/support` y el botón en `/start` |
 | `MEDIA_PROXY_URL` | — | Proxy solo para descargas de yt-dlp; `PROXY_URL` sigue funcionando como alias |
 | `TELEGRAM_API_PROXY_TYPE` | `http` | Tipo de proxy para el servidor local de Bot API (TDLib): `http` / `socks5` / `mtproto` |
 | `TELEGRAM_API_PROXY_SERVER` | — | Host del proxy para el servidor local de Bot API (sin esquema) |

@@ -16,6 +16,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud і ще
     help_limits: "<b>Обмеження</b>\nЧастини до {size} · відео до {height}p",
     help_limit_duration: " · тривалість до {dur}",
     lang_set: "✅ Мова: {lang}",
+    support_text: "💬 <b>Потрібна допомога, знайшов баг або є ідея?</b>\n\nПриєднуйся до спільноти підтримки:",
     nudge: "👋 Надішли посилання для завантаження.\n/help — команди",
     not_authorized: "⛔ У тебе немає доступу до цього бота.",
     cleared: "🧹 Історію повідомлень очищено.",
@@ -59,6 +60,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud і ще
     btn_cancel: "✖ Скасувати",
     btn_cancel_all: "✖ Скасувати все",
     btn_retry: "🔄 Повторити",
+    btn_support: "💬 Підтримка та спільнота",
     part_label: "Частина {i}/{n}",
 
     invalid_url: "❌ Це не схоже на коректне посилання.",
@@ -115,4 +117,5 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud і ще
     c_minimal: "Мінімальний інтерфейс: on|off",
     c_topic: "Працювати в одній темі: lock|unlock|status",
     c_lang: "Мова",
+    c_support: "Підтримка та спільнота",
 };

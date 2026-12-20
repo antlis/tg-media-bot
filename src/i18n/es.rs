@@ -16,6 +16,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud y más 
     help_limits: "<b>Límites</b>\nPartes de hasta {size} · vídeo de hasta {height}p",
     help_limit_duration: " · duración de hasta {dur}",
     lang_set: "✅ Idioma: {lang}",
+    support_text: "💬 <b>¿Necesitas ayuda, encontraste un error o tienes una idea?</b>\n\nÚnete a la comunidad de soporte:",
     nudge: "👋 Envíame un enlace para descargar.\n/help — comandos",
     not_authorized: "⛔ No tienes permiso para usar este bot.",
     cleared: "🧹 Historial de mensajes borrado.",
@@ -59,6 +60,7 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud y más 
     btn_cancel: "✖ Cancelar",
     btn_cancel_all: "✖ Cancelar todo",
     btn_retry: "🔄 Reintentar",
+    btn_support: "💬 Soporte y comunidad",
     part_label: "Parte {i}/{n}",
 
     invalid_url: "❌ Eso no parece un enlace válido.",
@@ -115,4 +117,5 @@ YouTube, TikTok, Instagram, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud y más 
     c_minimal: "Interfaz mínima: on|off",
     c_topic: "Limitar a un tema: lock|unlock|status",
     c_lang: "Idioma",
+    c_support: "Soporte y comunidad",
 };

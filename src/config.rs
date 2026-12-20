@@ -41,6 +41,8 @@ pub struct Config {
     pub default_lang: Lang,
     /// Promo line appended to delivered media captions when enabled.
     pub attribution: Option<String>,
+    /// Optional support community link; enables /support and the /start button.
+    pub support_url: Option<String>,
 
     pub data_dir: PathBuf,
     pub temp_dir: PathBuf,
@@ -220,6 +222,7 @@ impl Config {
         } else {
             None
         };
+        let support_url = env.get("SUPPORT_URL");
 
         let allowed_domains = match env.get("ALLOWED_DOMAINS") {
             None => crate::util::default_allowed_domains(),
@@ -246,6 +249,7 @@ impl Config {
             admin_users,
             default_lang,
             attribution,
+            support_url,
             data_dir,
             temp_dir,
             log_level,
@@ -357,6 +361,18 @@ mod tests {
 
         let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("PROXY_URL", "old"), ("MEDIA_PROXY_URL", "new")]);
         assert_eq!(Config::from_env(&env).unwrap().proxy_url.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn support_url_is_optional() {
+        let base = [("BOT_TOKEN", "1:abc")];
+        assert_eq!(Config::from_env(&Env::from_pairs(&base)).unwrap().support_url, None);
+
+        let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("SUPPORT_URL", "  ")]);
+        assert_eq!(Config::from_env(&env).unwrap().support_url, None);
+
+        let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("SUPPORT_URL", "https://t.me/botworks_support")]);
+        assert_eq!(Config::from_env(&env).unwrap().support_url.as_deref(), Some("https://t.me/botworks_support"));
     }
 
     #[test]

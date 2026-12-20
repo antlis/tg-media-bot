@@ -139,12 +139,13 @@ async fn shutdown_signal(tx: watch::Sender<bool>) {
 }
 
 async fn register_commands(app: Arc<App>) {
-    let default = bot::command_list(app.cfg.default_lang.t());
+    let support = app.cfg.support_url.is_some();
+    let default = bot::command_list(app.cfg.default_lang.t(), support);
     if let Err(e) = app.bot.set_commands(&default, None, None).await {
         log::warn!("setMyCommands failed: {e}");
     }
     for lang in Lang::ALL {
-        if let Err(e) = app.bot.set_commands(&bot::command_list(lang.t()), Some(lang.code()), None).await {
+        if let Err(e) = app.bot.set_commands(&bot::command_list(lang.t(), support), Some(lang.code()), None).await {
             log::warn!("setMyCommands({}) failed: {e}", lang.code());
         }
     }
