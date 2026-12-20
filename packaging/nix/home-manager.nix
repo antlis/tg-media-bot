@@ -41,7 +41,8 @@ in
 
       Service = {
         ExecStart = lib.getExe cfg.package;
-        Environment = lib.mapAttrsToList (n: v: "${n}=${v}") cfg.settings;
+        # JSON-quote assignments so values containing spaces stay one variable.
+        Environment = lib.mapAttrsToList (n: v: builtins.toJSON "${n}=${v}") cfg.settings;
         EnvironmentFile = lib.optional (cfg.environmentFile != null) cfg.environmentFile;
         StateDirectory = "tg-media-bot";
         WorkingDirectory = "%S/tg-media-bot";
