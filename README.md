@@ -23,6 +23,7 @@ The bot is built for maximum performance and minimal resource use: it idles at a
 - 📎 **Direct Telegram forwarding & replies** — in private chats, send or forward a photo, video, audio file, voice message or document straight to the bot and it downloads automatically. In groups, reply to the media message while mentioning the bot (or address the bot) to download it. You can also reply to an existing media message with an `@` mention to grab its attachment. No link is needed; generic/opaque attachment names are omitted from captions.
 - 🚀 **Smart cache (instant delivery)** — previously downloaded media is resent instantly by `file_id`, with no re-download. Links are normalized (YouTube Shorts, X/Twitter posts, …) so duplicates are detected before a download even starts.
 - 🧹 **Clean chat** — service messages ("Downloading…"), the quality menu and the original link message are deleted after a successful upload; the source link and title stay in the file caption.
+- 🏷️ **Optional attribution** — append a configurable promo line beneath media captions (`ATTRIBUTION_ENABLED`, `ATTRIBUTION_TEXT`), including cached downloads; hidden in minimal mode.
 - 👥 **Fair queueing** — a personal queue per user, so one spammer can't lock everyone else out.
 - 🌐 **Multilingual** — Russian, Ukrainian, English and Spanish, auto-detected from the Telegram client and switchable via `/lang`.
 - 🛡️ **Security** — user allowlist (`ALLOWED_USERS`), SSRF protection (requests to private networks and `localhost` are blocked).
@@ -223,6 +224,8 @@ Detailed comments for every option live in [.env.example](.env.example).
 | `MIN_FREE_DISK_MB` | `300` | Minimum free disk before a download may start |
 | `CHILD_NICE` | `10` | `yt-dlp`/`ffmpeg` process priority (0 — normal, 19 — lowest) |
 | `BLOCK_PRIVATE_URLS` | `true` | Block links to private networks and `localhost` |
+| `ATTRIBUTION_ENABLED` | `false` | Append a promo line beneath delivered media captions, including cached media (hidden in minimal mode) |
+| `ATTRIBUTION_TEXT` | `📥 Downloaded via @media_dlx_bot` | Text appended when attribution is enabled |
 | `ALLOWED_DOMAINS` | built-in popular list | Domains the bot reacts to in unsolicited group messages. Comma-separated extras are added on top of defaults; `*` allows any URL. DMs and @mention/reply/command bypass the filter. |
 | `MEDIA_PROXY_URL` | — | Proxy for yt-dlp downloads only; `PROXY_URL` still works as an alias |
 | `TELEGRAM_API_PROXY_TYPE` | `http` | TDLib proxy type for the local Bot API server (`http` / `socks5` / `mtproto`) |

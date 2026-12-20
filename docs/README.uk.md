@@ -221,6 +221,8 @@ nix run github:antlis/tg-media-bot   # flakes фіксують nixpkgs; `nix fla
 | `MIN_FREE_DISK_MB` | `300` | Мінімальний залишок вільного диска для старту завантаження |
 | `CHILD_NICE` | `10` | Пріоритет процесів `yt-dlp`/`ffmpeg` (0 — звичайний, 19 — мінімальний) |
 | `BLOCK_PRIVATE_URLS` | `true` | Блокувати посилання на локальні мережі та `localhost` |
+| `ATTRIBUTION_ENABLED` | `false` | Додавати промо-рядок у підписи надісланих медіафайлів, включно з кешованими (приховано в мінімальному режимі) |
+| `ATTRIBUTION_TEXT` | `📥 Downloaded via @media_dlx_bot` | Текст промо-рядка при увімкненій атрибуції |
 | `MEDIA_PROXY_URL` | — | Проксі лише для завантажень yt-dlp; `PROXY_URL` працює як псевдонім |
 | `TELEGRAM_API_PROXY_TYPE` | `http` | Тип проксі для локального сервера Bot API (TDLib): `http` / `socks5` / `mtproto` |
 | `TELEGRAM_API_PROXY_SERVER` | — | Хост проксі для локального сервера Bot API (без схеми) |

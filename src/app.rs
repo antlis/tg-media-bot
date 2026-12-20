@@ -264,26 +264,43 @@ fn is_transient(err: &JobError) -> bool {
     }
 }
 
-fn build_caption(title: &str, url: &str) -> String {
+fn build_caption(title: &str, url: &str, attribution: Option<&str>) -> String {
+    let Some(attribution) = attribution.map(str::trim).filter(|s| !s.is_empty()) else {
+        return build_base_caption(title, url, CAPTION_MAX);
+    };
+    let attribution = util::truncate_chars(attribution, CAPTION_MAX).trim();
+    let max = CAPTION_MAX.saturating_sub(attribution.chars().count() + 2);
+    let base = build_base_caption(title, url, max);
+    if base.is_empty() {
+        return html_escape(attribution);
+    }
+    let mut res = String::with_capacity(base.len() + attribution.len() + 2);
+    res.push_str(&base);
+    res.push_str("\n\n");
+    res.push_str(&html_escape(attribution));
+    res
+}
+
+fn build_base_caption(title: &str, url: &str, max: usize) -> String {
+    if max == 0 {
+        return String::new();
+    }
     let title = util::meaningful_title(title);
     let title = title.as_deref().unwrap_or("");
     if url.trim().is_empty() {
         let escaped = html_escape(title);
-        return util::truncate_chars(&escaped, CAPTION_MAX).to_string();
+        return util::truncate_chars(&escaped, max).to_string();
     }
     let escaped_url = html_escape(url);
     if title.is_empty() {
-        let mut res = String::with_capacity(escaped_url.len() + 14);
-        res.push_str("<code>");
-        res.push_str(&escaped_url);
-        res.push_str("</code>");
-        return util::truncate_chars(&res, CAPTION_MAX).to_string();
+        let url = util::truncate_chars(&escaped_url, max);
+        return format!("<code>{url}</code>");
     }
     // Entities are counted after parsing, so budget on the raw title length.
-    let budget = CAPTION_MAX.saturating_sub(url.chars().count() + 4);
+    let budget = max.saturating_sub(url.chars().count() + 4);
     if budget < 8 {
         let escaped = html_escape(title);
-        return util::truncate_chars(&escaped, CAPTION_MAX).to_string();
+        return util::truncate_chars(&escaped, max).to_string();
     }
     let title = util::truncate_chars(title, budget);
     let escaped_title = html_escape(title);
@@ -1108,7 +1125,9 @@ impl App {
             "audio" => MediaKind::Audio,
             _ => MediaKind::Document,
         };
-        let caption = (!job.minimal).then(|| build_caption(&entry.title, &job.url)).filter(|c| !c.is_empty());
+        let attribution = self.cfg.attribution.as_deref();
+        let caption =
+            (!job.minimal).then(|| build_caption(&entry.title, &job.url, attribution)).filter(|c| !c.is_empty());
         let media = Media {
             kind,
             chat_id: job.chat_id,
@@ -1134,6 +1153,7 @@ impl App {
     }
 
     async fn upload(&self, job: &Job, ready: &Ready) -> Result<Message, TgError> {
+        let attribution = self.cfg.attribution.as_deref();
         let caption = (!job.minimal)
             .then(|| {
                 if let Some((index, total)) = ready.part {
@@ -1141,9 +1161,9 @@ impl App {
                     let label = fill(t.part_label, &[("i", &index.to_string()), ("n", &total.to_string())]);
                     let title =
                         if ready.title.trim().is_empty() { label } else { format!("{label} · {}", ready.title) };
-                    build_caption(&title, &job.url)
+                    build_caption(&title, &job.url, attribution)
                 } else {
-                    build_caption(&ready.title, &job.url)
+                    build_caption(&ready.title, &job.url, attribution)
                 }
             })
             .filter(|c| !c.is_empty());
@@ -1631,18 +1651,30 @@ mod tests {
     #[test]
     fn captions() {
         assert_eq!(
-            build_caption("A & B", "https://x.com/?a=1&b=2"),
+            build_caption("A & B", "https://x.com/?a=1&b=2", None),
             "A &amp; B\n\n<code>https://x.com/?a=1&amp;b=2</code>"
         );
-        assert_eq!(build_caption("  ", "https://x.com"), "<code>https://x.com</code>");
-        assert_eq!(build_caption("Song & Dance", ""), "Song &amp; Dance");
-        assert_eq!(build_caption("Telegram media", ""), "");
-        assert_eq!(build_caption("Photo", "https://x.com"), "<code>https://x.com</code>");
+        assert_eq!(build_caption("  ", "https://x.com", None), "<code>https://x.com</code>");
+        assert_eq!(build_caption("Song & Dance", "", None), "Song &amp; Dance");
+        assert_eq!(build_caption("Telegram media", "", None), "");
+        assert_eq!(build_caption("Photo", "https://x.com", None), "<code>https://x.com</code>");
         let long = "я".repeat(5000);
-        let c = build_caption(&long, "https://x.com/v");
+        let c = build_caption(&long, "https://x.com/v", None);
         let visible = c.replace("<code>", "").replace("</code>", "");
         assert!(visible.chars().count() <= CAPTION_MAX);
         assert!(c.ends_with("<code>https://x.com/v</code>"));
+
+        let promo = "📥 Downloaded via @media_dlx_bot";
+        assert_eq!(
+            build_caption("A & B", "https://x.com/?a=1&b=2", Some(promo)),
+            "A &amp; B\n\n<code>https://x.com/?a=1&amp;b=2</code>\n\n📥 Downloaded via @media_dlx_bot"
+        );
+        assert_eq!(build_caption("Telegram media", "", Some(promo)), promo);
+        assert_eq!(build_caption("Song & Dance", "", Some("Promo & co")), "Song &amp; Dance\n\nPromo &amp; co");
+        let c = build_caption(&long, "https://x.com/v", Some(promo));
+        let visible = c.replace("<code>", "").replace("</code>", "");
+        assert!(visible.chars().count() <= CAPTION_MAX);
+        assert!(c.ends_with(promo));
     }
 
     #[test]
@@ -1701,7 +1733,7 @@ mod tests {
         assert_eq!(media.title, "Track");
         assert_eq!(media.performer, "Artist");
         assert_eq!(media.duration, Some(321));
-        assert_eq!(build_caption(&media.title, ""), "Track");
+        assert_eq!(build_caption(&media.title, "", None), "Track");
 
         let photo_msg: Message = serde_json::from_value(serde_json::json!({
             "message_id": 11,

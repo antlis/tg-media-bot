@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use crate::i18n::Lang;
 
+const DEFAULT_ATTRIBUTION_TEXT: &str = "📥 Downloaded via @media_dlx_bot";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Transcode {
     /// Re-encode to H.264 only when the result would not play inline and the
@@ -37,6 +39,8 @@ pub struct Config {
     pub allowed_users: HashSet<i64>,
     pub admin_users: HashSet<i64>,
     pub default_lang: Lang,
+    /// Promo line appended to delivered media captions when enabled.
+    pub attribution: Option<String>,
 
     pub data_dir: PathBuf,
     pub temp_dir: PathBuf,
@@ -211,6 +215,12 @@ impl Config {
             None
         };
 
+        let attribution = if env.flag("ATTRIBUTION_ENABLED", false) {
+            Some(env.get("ATTRIBUTION_TEXT").unwrap_or_else(|| DEFAULT_ATTRIBUTION_TEXT.to_string()))
+        } else {
+            None
+        };
+
         let allowed_domains = match env.get("ALLOWED_DOMAINS") {
             None => crate::util::default_allowed_domains(),
             Some(v) if v == "*" || v.eq_ignore_ascii_case("all") => Vec::new(),
@@ -235,6 +245,7 @@ impl Config {
             allowed_users,
             admin_users,
             default_lang,
+            attribution,
             data_dir,
             temp_dir,
             log_level,
@@ -346,6 +357,27 @@ mod tests {
 
         let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("PROXY_URL", "old"), ("MEDIA_PROXY_URL", "new")]);
         assert_eq!(Config::from_env(&env).unwrap().proxy_url.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn attribution_is_configurable() {
+        let base = [("BOT_TOKEN", "1:abc")];
+        let cfg = Config::from_env(&Env::from_pairs(&base)).unwrap();
+        assert_eq!(cfg.attribution, None);
+
+        let env = Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("ATTRIBUTION_ENABLED", "true")]);
+        assert_eq!(Config::from_env(&env).unwrap().attribution.as_deref(), Some(DEFAULT_ATTRIBUTION_TEXT));
+
+        let env = Env::from_pairs(&[
+            ("BOT_TOKEN", "1:abc"),
+            ("ATTRIBUTION_ENABLED", "true"),
+            ("ATTRIBUTION_TEXT", "Promo & co"),
+        ]);
+        assert_eq!(Config::from_env(&env).unwrap().attribution.as_deref(), Some("Promo & co"));
+
+        let env =
+            Env::from_pairs(&[("BOT_TOKEN", "1:abc"), ("ATTRIBUTION_ENABLED", "false"), ("ATTRIBUTION_TEXT", "Promo")]);
+        assert_eq!(Config::from_env(&env).unwrap().attribution, None);
     }
 
     #[test]
