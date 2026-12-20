@@ -20,7 +20,7 @@ The bot is built for maximum performance and minimal resource use: it idles at a
 - ⚡ **High speed, low memory** — Rust core with an async runtime. The bot stays stable even on the cheapest VPS plans.
 - 📦 **Files up to 2 GB per message** — a bundled local Telegram Bot API server bypasses the standard 50 MB limit; larger videos and audio are split into parts and sent as separate messages.
 - 🎯 **Quality picker** — interactive buttons for links (max, 1080p, 720p, 480p, 360p, or audio-only; set `MAX_HEIGHT=1440` for 2K) and forwarded video/audio (best quality or audio-only). Forwarded photos download immediately. Pin a default for links with `/quality`.
-- 📎 **Direct Telegram forwarding** — send or forward a photo, video, audio file, voice message or document straight to the bot (in a private chat with the bot, or in a group only when you reply to or `@` mention the bot; you can also reply to an existing media message and mention the bot to download it). No link is needed; generic/opaque attachment names are omitted from captions.
+- 📎 **Direct Telegram forwarding & replies** — in private chats, send or forward a photo, video, audio file, voice message or document straight to the bot and it downloads automatically. In groups, reply to the media message while mentioning the bot (or address the bot) to download it. You can also reply to an existing media message with an `@` mention to grab its attachment. No link is needed; generic/opaque attachment names are omitted from captions.
 - 🚀 **Smart cache (instant delivery)** — previously downloaded media is resent instantly by `file_id`, with no re-download. Links are normalized (YouTube Shorts, X/Twitter posts, …) so duplicates are detected before a download even starts.
 - 🧹 **Clean chat** — service messages ("Downloading…"), the quality menu and the original link message are deleted after a successful upload; the source link and title stay in the file caption.
 - 👥 **Fair queueing** — a personal queue per user, so one spammer can't lock everyone else out.
@@ -183,7 +183,7 @@ nix run github:antlis/tg-media-bot   # flakes pin nixpkgs; `nix flake update` bu
 | Command | Description |
 |---|---|
 | *a media link* | The bot offers a quality choice and queues the download |
-| *a forwarded or sent attachment* | Photos are downloaded immediately; video, audio, voice messages and documents offer best quality or audio-only |
+| *a forwarded, sent, or replied-to attachment* | Photos are downloaded immediately; video, audio, voice messages and documents offer best quality or audio-only |
 | `/start`, `/lang` | Pick the interface language (RU, UK, EN, ES) |
 | `/help` | Overview of features and the server's current limits |
 | `/quality` | Pin a default quality (or go back to asking per message) |
@@ -199,7 +199,7 @@ nix run github:antlis/tg-media-bot   # flakes pin nixpkgs; `nix flake update` bu
 
 ### Groups
 
-When an allowed user (`ALLOWED_USERS`) messages the bot in a group, the group is activated and all its members can use the bot. So the bot reacts to plain links without an `@` mention, turn off **Group Privacy** in the bot's settings via [@BotFather](https://t.me/BotFather). In groups, forwarded messages and direct media are only handled when you reply to the bot or mention it with `@`; plain links in active groups still work as before.
+When an allowed user (`ALLOWED_USERS`) messages the bot in a group, the group is activated and all its members can use the bot. So the bot reacts to plain links without an `@` mention, turn off **Group Privacy** in the bot's settings via [@BotFather](https://t.me/BotFather). In groups, forwarded messages and direct media are only handled when you reply to the bot or mention it with `@`; you can also reply to an existing media message while mentioning the bot to download that attachment. Plain links in active groups still work as before.
 
 ---
 
